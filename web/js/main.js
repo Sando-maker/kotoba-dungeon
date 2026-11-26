@@ -78,6 +78,13 @@ function render() {
   fx.cancelAll(); // effects belong to the DOM being replaced
   root.replaceChildren();
   SCREENS[state.screen].render(root, state, actions);
+  resumeBossBanner();
+}
+// A re-render (hint, tool, tab return) must not cut the boss banner short.
+function resumeBossBanner() {
+  const ui = state.ui, stage = state.screen === 'battle' && arena();
+  const left = ui && ui.bossIntroUntil ? ui.bossIntroUntil - Date.now() : 0;
+  if (stage && left > 0 && state.run && state.run.battle) fx.resumeBossIntro(stage, state.run.battle.enemy.name, left);
 }
 
 function showLoading(msg) {
@@ -149,7 +156,10 @@ function askQuestion(toast = null, bossIntro = false) {
   const limitMs = timeLimitMs(state.run);
   state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast, bossIntro }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
   go('battle');
-  if (bossIntro) fx.playBossIntro(arena(), state.run.battle.enemy.name); // visual only; input stays live
+  if (bossIntro) { // visual only; input stays live
+    const ms = fx.playBossIntro(arena(), state.run.battle.enemy.name);
+    state.ui = { ...state.ui, bossIntroUntil: Date.now() + ms };
+  }
   if (document.hidden) state.ui = pauseTimer(state.ui, Date.now()); // e.g. advanced while in a background tab
   else armQuestionTimer();
 }
@@ -424,7 +434,7 @@ async function debugBoot(screen) {
   }
   if (screen === 'result') {
     const wrong = zd.items.slice(0, 6).map(i => i.id);
-    state.run = { ...r, status: 'dead', battle: null, wrongThisRun: wrong, expGained: 132, zonesClearedThisRun: [zone], startZone: zone };
+    state.run = { ...r, status: p.get('status') === 'cleared' ? 'cleared' : 'dead', battle: null, wrongThisRun: wrong, expGained: 132, zonesClearedThisRun: [zone], startZone: zone };
     finishRun();
     return;
   }

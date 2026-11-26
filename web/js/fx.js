@@ -172,6 +172,17 @@ export function playBossIntro(stage, name) {
   return DUR.boss;
 }
 
+// Re-attach the banner after a re-render during its window, for the time that is left and
+// without replaying the enemy's scale-in. The CSS animation is seeked to where it would be.
+export function resumeBossIntro(stage, name, remainingMs) {
+  if (!(remainingMs > 0)) return 0;
+  const still = prefersReducedMotion();
+  const el = node('fx-banner', `보스 등장! ${name}`, still);
+  el.style.animationDelay = `-${Math.max(0, DUR.boss - remainingMs)}ms`;
+  spawn(stage, stage, el, remainingMs);
+  return remainingMs;
+}
+
 export function playLevelUp(stage) {
   const still = prefersReducedMotion();
   const p = role(stage, 'player');

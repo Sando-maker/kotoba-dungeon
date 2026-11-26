@@ -160,6 +160,19 @@ h2, h3 { margin: 0; }
 .char-card:hover { border-color: var(--faint); }
 .char-card.is-on { border-color: var(--ember); background: linear-gradient(180deg, #3a2318, var(--stone)); box-shadow: 0 0 0 3px rgba(255, 138, 61, .2), 0 8px 24px rgba(0, 0, 0, .4); }
 .char-emoji { font-size: 40px; line-height: 1; }
+.char-sprite { display: flex; align-items: flex-end; min-height: 96px; }
+.char-card.is-on .sp-card { filter: drop-shadow(0 0 6px rgba(255, 138, 61, .7)); }
+
+/* ---------- sprites on title / result ---------- */
+.title-party { display: flex; justify-content: center; align-items: flex-end; gap: 14px; margin-top: 14px; }
+.sp-title { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .25)); }
+.result-hero { display: flex; justify-content: center; align-items: flex-end; height: 128px; }
+.sp-result { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .25)); }
+.sp-result.is-win { animation: hero-hop 1s steps(2) infinite; filter: drop-shadow(0 0 6px rgba(255, 226, 122, .85)) drop-shadow(0 0 1px #fff); }
+.sp-result.is-down { transform: rotate(90deg); filter: grayscale(1) brightness(.75); }
+.sp-result.is-down > img { animation: none !important; }
+.sp-result.is-down > .sprite-f1 { visibility: visible; }
+@keyframes hero-hop { 0% { transform: none; } 50% { transform: translateY(-8px); } 100% { transform: none; } }
 .char-name { font-weight: 800; font-size: 1.1rem; }
 .char-desc { color: var(--muted); font-size: .85rem; line-height: 1.45; }
 .zone-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -403,6 +416,9 @@ h2, h3 { margin: 0; }
   .char-grid { grid-template-columns: 1fr; }
   .char-card { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 10px 12px; }
   .char-emoji { grid-row: 1 / 4; font-size: 36px; }
+  .char-card { grid-template-columns: 72px 1fr; }
+  .char-sprite { grid-row: 1 / 4; min-height: 0; }
+  .sp-card { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
   .reward-grid { grid-template-columns: 1fr; }
   .reward-card { min-height: 0; display: grid; grid-template-columns: 52px 1fr; grid-template-areas: "icon top" "icon name" "icon desc" "icon own"; text-align: left; align-items: center; column-gap: 12px; row-gap: 2px; padding: 12px 14px 12px 12px; }
   .rc-top { grid-area: top; }
@@ -471,6 +487,10 @@ h2, h3 { margin: 0; }
 /* ---------- battle stage + effects (fx.js) ---------- */
 /* Fixed-height sprite holders keep the arena from jumping between questions and during effects. */
 .arena { overflow-x: clip; } /* particles/lunges never cause a horizontal scroll; numbers may still rise above */
+@supports not (overflow-x: clip) {
+  /* no clip: contain sideways overflow on the whole screen instead (the HUD above the arena gives the numbers room) */
+  .battle-screen { overflow-x: hidden; }
+}
 .fx-body { position: relative; height: 150px; display: flex; align-items: flex-end; justify-content: center; isolation: isolate; }
 .fx-body::before { /* soft backing glow so dark sprites (bat, spider, golem) read on the dark panel */
   content: ''; position: absolute; left: 50%; bottom: 4px; width: 132px; height: 116px; transform: translateX(-50%); z-index: -1;
@@ -574,6 +594,11 @@ h2, h3 { margin: 0; }
 }
 
 @media (max-width: 420px) {
+  .sp-title, .sp-result { width: calc(var(--sw) * 3px) !important; height: calc(var(--sh) * 3px) !important; }
+  .title-party { gap: 6px; }
+  .result-hero { height: 96px; }
+}
+@media (max-width: 420px) {
   /* phones: ×2 integer scale (32×32 → 64px, bosses 48×48 → 96px) */
   .arena .sprite { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
   .fx-body { height: 100px; }
@@ -594,6 +619,7 @@ h2, h3 { margin: 0; }
   .combo.tier-3 .combo-n { font-size: 1.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .sp-result.is-win { animation: none; }
   .fighter.dead .fx-body > .sprite, .fighter.dead .fx-body > .avatar { animation: none; opacity: .25; filter: grayscale(1); }
   .fighter.dead .fx-body::before, .fighter.dead .fx-body::after { opacity: 1; }
   .combo .combo-n { animation: none !important; }

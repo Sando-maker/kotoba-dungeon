@@ -1,4 +1,5 @@
 import { CHARACTERS } from '../characters.js';
+import { spriteEl, spriteKeyForCharacter } from '../sprites/index.js';
 import { h, ja, ZONES, zoneLabel, CHAR_EMOJI, TYPE_LABELS } from '../uikit.js';
 
 function solved(item) {
@@ -19,6 +20,8 @@ export function render(root, state, actions) {
 
   root.append(h('div', { class: `screen result-screen ${cleared ? 'is-clear' : 'is-dead'}` },
     h('header', { class: 'result-head' },
+      h('div', { class: 'result-hero', 'aria-hidden': 'true' },
+        spriteEl(spriteKeyForCharacter(run.character), { scale: 4, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
       h('div', { class: 'result-icon', 'aria-hidden': 'true' }, cleared ? '🏆' : '🪦'),
       h('h2', {}, cleared ? '던전 정복!' : '쓰러졌다…'),
       h('p', { class: 'note' }, `${CHAR_EMOJI[run.character]} ${ch.name} · 시작 ${zoneLabel(run.startZone)}`)),

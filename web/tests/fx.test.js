@@ -192,3 +192,50 @@ test('battle: unknown enemy name falls back to its emoji', () => {
   assert(enemy && !enemy.querySelector('.sprite'), 'no sprite');
   assert(enemy.textContent.includes('👾'), 'emoji fallback');
 });
+
+// ---- boss banner survives a re-render ----
+test('fx: resumeBossIntro re-attaches the banner for the remaining time only, without the enemy scale-in', () => {
+  withFx(false, (stage, clock) => {
+    const dur = fx.playBossIntro(stage, '용');
+    clock.advance(1000);
+    fx.cancelAll(stage); // what render() does
+    assertEq(stage.querySelectorAll('.fx-banner').length, 0, 'cut by cancelAll');
+    const left = fx.resumeBossIntro(stage, '용', dur - 1000);
+    assertEq(left, dur - 1000);
+    const b = stage.querySelector('.fx-banner');
+    assert(b && b.textContent.includes('용'), 'banner back');
+    assert(b.style.animationDelay === `-${1000}ms`, 'animation seeked to where it was');
+    assert(!stage.querySelector('.fx-enter'), 'no enemy scale-in replay');
+    clock.advance(left - 1);
+    assertEq(stage.querySelectorAll('.fx-banner').length, 1, 'still there just before the end');
+    clock.advance(1);
+    assertEq(stage.querySelectorAll('.fx-banner').length, 0, 'gone at the end');
+    assertEq(clock.pending, 0, 'timers left');
+  });
+  withFx(false, (stage) => {
+    assertEq(fx.resumeBossIntro(stage, '용', 0), 0);
+    assertEq(stage.querySelectorAll('.fx-banner').length, 0, 'nothing when expired');
+  });
+});
+
+// ---- other screens carry sprites ----
+import * as selectScreen from '../js/ui/select.js';
+import * as resultScreen from '../js/ui/result.js';
+import * as titleScreen from '../js/ui/title.js';
+import { defaultMeta } from '../js/meta.js';
+test('screens: title shows three sprites, select one per card, result the hero (down vs win)', () => {
+  const meta = { ...defaultMeta(), placementDone: true };
+  const a = { setKeys: noop };
+  let root = h('div');
+  titleScreen.render(root, { meta, run: null }, a);
+  assertEq(root.querySelectorAll('.title-party .sprite').length, 3);
+  root = h('div');
+  selectScreen.render(root, { meta, sel: { character: 'robot', zone: 0 } }, a);
+  assertEq(root.querySelectorAll('.char-card .sprite').length, 3);
+  assertEq(root.querySelectorAll('.char-card .sprite.is-attack').length, 1, 'only the selected card attacks');
+  for (const [status, cls] of [['dead', 'is-down'], ['cleared', 'is-win']]) {
+    root = h('div');
+    resultScreen.render(root, { meta, res: { run: { status, character: 'skeleton', startZone: 0, zone: 0, floor: 2, level: 3, expGained: 5, wrongThisRun: [] }, wrong: [], newZones: [] } }, a);
+    assert(root.querySelector(`.result-hero .sprite[data-sprite=skeleton].${cls}`), `result ${status}`);
+  }
+});

@@ -1,4 +1,5 @@
 import { CHARACTERS } from '../characters.js';
+import { spriteEl } from '../sprites/index.js';
 import { h, ZONES, zoneLabel, CHAR_EMOJI } from '../uikit.js';
 
 export function render(root, state, actions) {
@@ -33,6 +34,8 @@ export function render(root, state, actions) {
       h('div', { class: 'torches', 'aria-hidden': 'true' }, h('span', { class: 'torch' }, '🔥'), h('span', { class: 'gate' }, '⛩️'), h('span', { class: 'torch t2' }, '🔥')),
       h('h1', { class: 'logo', lang: 'ja' }, 'コトバ', h('span', { class: 'logo-dot' }, '・'), 'ダンジョン'),
       h('p', { class: 'subtitle' }, '말의 던전'),
+      h('div', { class: 'title-party', 'aria-hidden': 'true' },
+        ['skeleton', 'adventurer', 'robot'].map(k => spriteEl(k, { scale: 4, className: 'sp-title' }))),
       h('p', { class: 'tagline' }, '일본어 문제를 맞혀 적을 쓰러뜨리고, 가나에서 한자검정 1급까지 내려가세요.')),
     menu,
     h('dl', { class: 'stats-strip' },

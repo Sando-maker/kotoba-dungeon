@@ -1,6 +1,7 @@
 import { B } from '../balance.js';
 import { CHARACTERS } from '../characters.js';
 import { META_UNLOCKS } from '../meta.js';
+import { spriteEl, spriteKeyForCharacter } from '../sprites/index.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
 
 const ORDER = ['adventurer', 'skeleton', 'robot'];
@@ -20,7 +21,7 @@ export function render(root, state, actions) {
       if (c.comboCap !== B.comboCap) tags.push(`콤보 최대 ×${c.comboCap}`);
       if (c.wrongNoteBonus !== 1) tags.push(`오답노트 ×${c.wrongNoteBonus}`);
       return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
-        h('span', { class: 'char-emoji', 'aria-hidden': 'true' }, CHAR_EMOJI[id]),
+        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, spriteEl(spriteKeyForCharacter(id), { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
         h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
         h('span', { class: 'char-desc' }, c.desc),
         h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));
