@@ -1,0 +1,65 @@
+import { B } from '../balance.js';
+import { CHARACTERS } from '../characters.js';
+import { META_UNLOCKS } from '../meta.js';
+import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
+
+const ORDER = ['adventurer', 'skeleton', 'robot'];
+
+export function render(root, state, actions) {
+  const { meta, sel } = state;
+
+  const chars = h('div', { class: 'char-grid', role: 'radiogroup', 'aria-label': '캐릭터' },
+    ORDER.map((id, i) => {
+      const c = CHARACTERS[id];
+      const on = sel.character === id;
+      const tags = [];
+      if (c.hpMul !== 1) tags.push(`체력 ×${c.hpMul}`);
+      if (c.timeMul !== 1) tags.push(`시간 ×${c.timeMul}`);
+      if (c.hintsPerFloor) tags.push(`힌트 ${c.hintsPerFloor}/층`);
+      if (c.revives) tags.push(`부활 ${c.revives}회`);
+      if (c.comboCap !== B.comboCap) tags.push(`콤보 최대 ×${c.comboCap}`);
+      if (c.wrongNoteBonus !== 1) tags.push(`오답노트 ×${c.wrongNoteBonus}`);
+      return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
+        h('span', { class: 'char-emoji', 'aria-hidden': 'true' }, CHAR_EMOJI[id]),
+        h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
+        h('span', { class: 'char-desc' }, c.desc),
+        h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));
+    }));
+
+  const zones = h('div', { class: 'zone-list', role: 'radiogroup', 'aria-label': '시작 구역' },
+    ZONES.map((zn, z) => {
+      const open = meta.unlockedZones.includes(z);
+      const on = sel.zone === z;
+      const cleared = meta.clearedZones.includes(z);
+      return h('button', {
+        class: `zone-btn ${on ? 'is-on' : ''} ${open ? '' : 'is-locked'}`, role: 'radio',
+        'aria-checked': on ? 'true' : 'false', disabled: !open, onclick: () => actions.selZone(z),
+      },
+      h('span', { class: 'zone-num' }, open ? String(z) : '🔒'),
+      h('span', { class: 'zone-name' }, zn.short, zn.approx ? h('span', { class: 'approx' }, '근사치 범위') : null),
+      h('span', { class: 'zone-state' }, cleared ? '✔ 클리어' : (open ? `시작 Lv ${1 + z * B.startLevelBonusPerZone}` : (z === 7 ? '구역 6 클리어 시 해금' : '이전 구역 클리어 시 해금'))));
+    }));
+
+  const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
+
+  root.append(h('div', { class: 'screen select-screen' },
+    h('header', { class: 'screen-head' },
+      h('button', { class: 'btn btn-ghost btn-back', onclick: () => actions.go('title'), 'aria-label': '타이틀로' }, '← 뒤로'),
+      h('h2', {}, '탐험 준비')),
+    h('section', {}, h('h3', { class: 'sec-title' }, '캐릭터'), chars),
+    h('section', {}, h('h3', { class: 'sec-title' }, '시작 구역'), zones,
+      h('p', { class: 'note' }, '※ 한자검정 범위는 공식 급수표가 아닌 JIS 수준 기준의 근사치입니다.')),
+    owned.length ? h('p', { class: 'note' }, `영구 강화 적용: ${owned.map(u => u.name).join(', ')}`) : null,
+    h('div', { class: 'sticky-cta' },
+      h('button', { class: 'btn btn-primary btn-big btn-full', onclick: actions.startRun },
+        h('span', { class: 'btn-main' }, '던전 입장'),
+        h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name} · 구역 ${sel.zone} ${ZONES[sel.zone].short}`)))));
+
+  actions.setKeys((e) => {
+    const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+    if (n !== undefined) { actions.selChar(ORDER[n]); return true; }
+    if (e.key === 'Enter') { actions.startRun(); return true; }
+    if (e.key === 'Escape') { actions.go('title'); return true; }
+    return false;
+  });
+}

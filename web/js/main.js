@@ -1,0 +1,392 @@
+// App shell: owns state, screen switching (go), persistence and battle orchestration.
+import { B } from './balance.js';
+import { CHARACTERS } from './characters.js';
+import { getItem } from './items.js';
+import { answer } from './combat.js';
+import { loadZone, pickItem, buildChoices } from './question.js';
+import { makeRng } from './rng.js';
+import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun } from './run.js';
+import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
+import { saveMeta, loadMeta, saveRun, loadRun, clearRun } from './save.js';
+import { placementPlan, placementResult } from './placement.js';
+import { h, zoneLabel } from './uikit.js';
+
+import * as title from './ui/title.js';
+import * as placement from './ui/placement.js';
+import * as select from './ui/select.js';
+import * as battle from './ui/battle.js';
+import * as reward from './ui/reward.js';
+import * as result from './ui/result.js';
+import * as credits from './ui/credits.js';
+import * as metaShop from './ui/meta_shop.js';
+
+const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop };
+const root = document.getElementById('app');
+const DEBUG = new URLSearchParams(location.search).get('debug');
+
+const state = {
+  screen: 'title', debug: !!DEBUG,
+  meta: defaultMeta(), run: null,
+  zones: {},          // zone -> loaded zone data
+  ui: {},             // battle transient: phase, deadline, limitMs, feedback, toast
+  pl: null,           // placement transient
+  sel: null,          // select transient
+  res: null,          // result payload
+  confirmNew: false,
+};
+
+// ---------- persistence (disabled in debug mode) ----------
+const persistMeta = () => { if (!state.debug) saveMeta(state.meta); };
+const persistRun = () => { if (!state.debug) { if (state.run) saveRun(state.run); else clearRun(); } };
+
+// ---------- timers / keys ----------
+let timers = [];
+let keyHandler = null;
+function later(fn, ms) { if (state.debug) return; timers.push(setTimeout(fn, ms)); }
+function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+
+document.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  // Enter/Space on a focused button already clicks it natively.
+  if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.tagName === 'BUTTON') return;
+  if (keyHandler && keyHandler(e)) e.preventDefault();
+});
+
+function go(screen, payload) {
+  clearTimers();
+  keyHandler = null;
+  state.screen = screen;
+  if (payload !== undefined) state.payload = payload;
+  render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  keyHandler = null;
+  root.replaceChildren();
+  SCREENS[state.screen].render(root, state, actions);
+}
+
+function showLoading(msg) {
+  clearTimers();
+  keyHandler = null;
+  root.replaceChildren(h('div', { class: 'screen loading-screen' },
+    h('div', { class: 'loading-torch', 'aria-hidden': 'true' }, '🔥'),
+    h('p', { class: 'loading-text' }, msg)));
+}
+function showError(msg, retry) {
+  root.replaceChildren(h('div', { class: 'screen loading-screen' },
+    h('div', { class: 'loading-torch', 'aria-hidden': 'true' }, '⚠️'),
+    h('p', { class: 'loading-text' }, msg),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn btn-primary', onclick: retry }, '다시 시도'),
+      h('button', { class: 'btn', onclick: () => go('title') }, '타이틀로'))));
+}
+
+async function ensureZone(z, msg) {
+  if (state.zones[z]) return state.zones[z];
+  showLoading(msg || `${zoneLabel(z)} 지도를 펼치는 중…`);
+  const data = await loadZone(z);
+  state.zones[z] = data;
+  return data;
+}
+const prefetch = (z) => { if (z >= 0 && z <= 7 && !state.zones[z]) loadZone(z).then(d => { state.zones[z] = d; }).catch(() => {}); };
+
+function itemById(id, zoneHint) {
+  const look = (z) => state.zones[z] && state.zones[z].items.find(i => i.id === id);
+  if (zoneHint !== undefined) { const it = look(zoneHint); if (it) return it; }
+  for (const z of Object.keys(state.zones)) { const it = look(z); if (it) return it; }
+  return null;
+}
+
+// ---------- battle ----------
+function timeLimitMs(run) {
+  const ch = CHARACTERS[run.character];
+  const mul = run.items.map(getItem).filter(Boolean)
+    .reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
+  return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * 1000);
+}
+
+async function enterBattle() {
+  let run = state.run;
+  if (!run) return go('title');
+  if (run.status === 'reward') return go('reward');
+  if (run.status !== 'battle') return finishRun();
+  let zd;
+  try { zd = await ensureZone(run.zone); } catch (e) { return showError('문제 데이터를 불러오지 못했습니다.', enterBattle); }
+  run = state.run;
+  let toast = null;
+  if (!run.battle) {
+    run = startFloor(run);
+    toast = run.battle.enemy.boss ? `⚠️ 보스 등장 — ${run.battle.enemy.name}` : (run.floor === 1 ? `${zoneLabel(run.zone)} 진입` : `${run.floor}층`);
+  }
+  const q = run.battle.question;
+  if (!q || !itemById(q.itemId, run.zone)) run = nextQuestion({ ...run, battle: { ...run.battle, question: null } }, zd, state.meta.wrongNotes);
+  state.run = run;
+  persistRun();
+  prefetch(run.zone + 1);
+  askQuestion(toast);
+}
+
+function askQuestion(toast = null) {
+  const limitMs = timeLimitMs(state.run);
+  state.ui = { phase: 'ask', limitMs, deadline: Date.now() + (state.debug ? limitMs * 0.62 : limitMs), feedback: null, toast };
+  go('battle');
+  later(() => onAnswer(null), limitMs);
+}
+
+function onAnswer(idx) {
+  if (state.screen !== 'battle' || state.ui.phase !== 'ask') return;
+  const run0 = state.run;
+  const q = run0.battle && run0.battle.question;
+  if (!q) return;
+  if (idx !== null && (idx < 0 || idx >= q.choices.length || q.choices[idx] === null)) return;
+  clearTimers();
+  const item = itemById(q.itemId, run0.zone);
+  const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
+  const r = answer(run0.battle, idx, {
+    item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
+    ownedItems: run0.items.map(getItem).filter(Boolean),
+  });
+  const run = onAnswered(run0, r, item);
+  state.meta = recordAnswer(state.meta, item.id, r.result.correct);
+  state.run = run;
+  const ended = run.status === 'dead' || run.status === 'cleared';
+  persistMeta();
+  persistRun();
+  if (ended) finishRunNow();
+  state.ui = {
+    ...state.ui, phase: 'feedback', toast: null,
+    feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
+  };
+  render();
+  const ms = r.result.correct ? (r.result.killed ? 1100 : 800) : 6000;
+  later(advance, ms);
+}
+
+function advance() {
+  if (state.screen !== 'battle' || state.ui.phase !== 'feedback') return;
+  state.ui.phase = 'leaving';
+  if (state.res && state.res.pending) return showResult();
+  const run = state.run;
+  if (run.status === 'reward') return go('reward');
+  if (run.status !== 'battle') return showResult();
+  state.run = nextQuestion(run, state.zones[run.zone], state.meta.wrongNotes);
+  persistRun();
+  askQuestion();
+}
+
+// End of run: credit meta immediately (so a refresh can't lose or double it), then show the result.
+function finishRunNow() {
+  const run = state.run;
+  const before = state.meta.unlockedZones.slice();
+  state.meta = endRun(state.meta, run);
+  persistMeta();
+  if (!state.debug) clearRun();
+  state.res = { run, newZones: state.meta.unlockedZones.filter(z => !before.includes(z)), pending: true };
+}
+function finishRun() { finishRunNow(); showResult(); }
+
+async function showResult() {
+  const res = state.res;
+  if (!res) return go('title');
+  res.pending = false;
+  state.run = null;
+  try {
+    for (let z = res.run.startZone; z <= res.run.zone; z++) await ensureZone(z, '오답 목록을 정리하는 중…');
+  } catch (e) { /* show what we have */ }
+  res.wrong = res.run.wrongThisRun.map(id => itemById(id)).filter(Boolean);
+  go('result');
+}
+
+// ---------- placement ----------
+async function plNext() {
+  const pl = state.pl;
+  if (pl.i >= pl.plan.length) return plFinish();
+  const z = pl.plan[pl.i];
+  let zd;
+  try { zd = await ensureZone(z, '진단 문제를 준비하는 중…'); } catch (e) { return showError('문제 데이터를 불러오지 못했습니다.', plNext); }
+  prefetch(z + 1);
+  const used = new Set(pl.used);
+  const item = pickItem(zd, pl.rng, {}, used);
+  pl.used.push(item.id);
+  pl.q = { item, zone: z, ...buildChoices(item, pl.rng, 0) };
+  pl.phase = 'ask';
+  pl.chosen = null;
+  go('placement');
+}
+function plAnswer(idx) {
+  const pl = state.pl;
+  if (!pl || pl.phase !== 'ask') return;
+  const correct = idx !== null && idx === pl.q.answerIndex;
+  pl.answers.push({ zone: pl.q.zone, correct });
+  pl.phase = 'feedback';
+  pl.chosen = idx;
+  pl.i += 1;
+  // Early stop: two misses in a zone already decide the result.
+  const misses = pl.answers.filter(a => a.zone === pl.q.zone && !a.correct).length;
+  if (misses >= 2) pl.i = pl.plan.length;
+  render();
+  later(() => { if (state.pl === pl && pl.phase === 'feedback') plNext(); }, correct ? 650 : 1500);
+}
+function plFinish() {
+  const pl = state.pl;
+  pl.result = placementResult(pl.answers);
+  state.meta = applyPlacement(state.meta, pl.result);
+  persistMeta();
+  pl.phase = 'done';
+  go('placement');
+}
+
+// ---------- actions ----------
+const actions = {
+  go,
+  setKeys(fn) { keyHandler = fn; },
+
+  continueRun() { enterBattle(); },
+  newGame() {
+    if (state.run && !state.confirmNew) { state.confirmNew = true; return render(); }
+    if (state.run) {
+      state.meta = endRun(state.meta, state.run); // keep the exp earned so far
+      persistMeta();
+      state.run = null;
+      persistRun();
+    }
+    state.confirmNew = false;
+    if (!state.meta.placementDone) actions.startPlacement();
+    else actions.openSelect();
+  },
+  cancelNew() { state.confirmNew = false; render(); },
+
+  startPlacement() {
+    state.pl = { plan: placementPlan(), i: 0, answers: [], used: [], rng: makeRng((Math.random() * 2 ** 32) >>> 0), phase: 'ask', q: null };
+    plNext();
+  },
+  plAnswer,
+  plContinue() { if (state.pl && state.pl.phase === 'feedback') plNext(); },
+  plSkip() {
+    state.meta = applyPlacement(state.meta, 0);
+    persistMeta();
+    state.pl = null;
+    actions.openSelect();
+  },
+  plDone() { state.pl = null; actions.openSelect(); },
+
+  openSelect() {
+    const zones = state.meta.unlockedZones;
+    state.sel = state.sel || { character: 'adventurer', zone: Math.max(...zones) };
+    if (!zones.includes(state.sel.zone)) state.sel.zone = Math.max(...zones);
+    go('select');
+  },
+  selChar(id) { state.sel.character = id; render(); },
+  selZone(z) { if (state.meta.unlockedZones.includes(z)) { state.sel.zone = z; render(); } },
+  startRun() {
+    const { character, zone } = state.sel;
+    state.res = null;
+    state.run = newRun(character, zone, state.meta, (Math.random() * 2 ** 32) >>> 0);
+    persistRun();
+    enterBattle();
+  },
+
+  answer: onAnswer,
+  advance() { if (state.ui.phase === 'feedback') { clearTimers(); advance(); } },
+  useHint() {
+    if (state.ui.phase !== 'ask') return;
+    const next = useHintInRun(state.run);
+    if (next === state.run) return;
+    state.run = next; persistRun(); render();
+  },
+  useTool(id) {
+    if (state.ui.phase !== 'ask') return;
+    const next = useToolInRun(state.run, id);
+    if (next === state.run) return;
+    state.run = next;
+    if (!next.battle.question) { // skip scroll: fresh question, fresh timer
+      state.run = nextQuestion(next, state.zones[next.zone], state.meta.wrongNotes);
+      persistRun();
+      return askQuestion('⏭️ 문제를 건너뛰었다');
+    }
+    persistRun();
+    const it = getItem(id);
+    state.ui.toast = it.use && it.desc.includes('회복') ? `${it.name} — 체력 회복` : `${it.name} 사용`;
+    render();
+  },
+  leaveBattle() { if (state.res && state.res.pending) return showResult(); go('title'); },
+
+  chooseReward(id) {
+    if (!state.run || state.run.status !== 'reward') return;
+    let next;
+    try { next = chooseReward(state.run, id); } catch (e) { return; }
+    state.run = next;
+    persistRun();
+    if (next.status === 'cleared') return finishRun();
+    enterBattle();
+  },
+
+  buy(id) { state.meta = buyUnlock(state.meta, id); persistMeta(); render(); },
+  playAgain() { state.res = null; actions.openSelect(); },
+  toTitle() { state.res = null; state.confirmNew = false; go('title'); },
+};
+
+// ---------- debug fixtures (never persisted) ----------
+async function debugBoot(screen) {
+  const p = new URLSearchParams(location.search);
+  const zone = Math.max(0, Math.min(7, Number(p.get('zone') ?? 6) || 0));
+  const allZones = [0, 1, 2, 3, 4, 5, 6, 7];
+  state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
+  const mkRun = () => {
+    let r = newRun(p.get('char') || 'robot', zone, state.meta, 42);
+    r = { ...r, floor: Number(p.get('floor') || 3), items: ['iron_sword', 'potion', 'eraser', 'hourglass', 'reading_blade'], gold: 37 };
+    return r;
+  };
+  if (screen === 'title') { state.run = mkRun(); return go('title'); }
+  if (screen === 'select') { state.sel = { character: 'skeleton', zone: 6 }; return go('select'); }
+  if (screen === 'credits' || screen === 'meta_shop') return go(screen);
+  if (screen === 'placement') {
+    actions.startPlacement();
+    return;
+  }
+  const zd = await ensureZone(zone);
+  let r = startFloor(mkRun());
+  r = nextQuestion(r, zd, {});
+  if (screen === 'battle') {
+    r = { ...r, battle: { ...r.battle, combo: 4, enemy: { ...r.battle.enemy, hp: Math.ceil(r.battle.enemy.maxHp * 0.55) } } };
+    state.run = r;
+    askQuestion();
+    const fb = p.get('fb');
+    if (fb) {
+      const q = state.run.battle.question;
+      onAnswer(fb === 'right' ? q.answerIndex : (q.answerIndex + 1) % 4);
+    }
+    return;
+  }
+  if (screen === 'reward') {
+    state.run = afterBattle(r, true);
+    return go('reward');
+  }
+  if (screen === 'result') {
+    const wrong = zd.items.slice(0, 6).map(i => i.id);
+    state.run = { ...r, status: 'dead', battle: null, wrongThisRun: wrong, expGained: 132, zonesClearedThisRun: [zone], startZone: zone };
+    finishRun();
+    return;
+  }
+  go('title');
+}
+
+// ---------- boot ----------
+function boot() {
+  if (DEBUG) {
+    debugBoot(DEBUG).catch(e => showError(`debug: ${e.message}`, () => location.reload()));
+    return;
+  }
+  state.meta = loadMeta();
+  state.run = loadRun();
+  if (state.run && state.run.status !== 'battle' && state.run.status !== 'reward') {
+    // A finished run that was never credited (should not happen): credit and drop it.
+    state.meta = endRun(state.meta, state.run);
+    persistMeta();
+    state.run = null;
+    persistRun();
+  }
+  go('title');
+}
+boot();
