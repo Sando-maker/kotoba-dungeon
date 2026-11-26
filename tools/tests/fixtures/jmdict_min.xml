@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE JMdict [
+<!ENTITY n "noun (common) (futsuumeishi)">
+<!ENTITY adv "adverb (fukushi)">
+<!ENTITY uk "word usually written using kana alone">
+<!ENTITY yoji "yojijukugo">
+]>
+<JMdict>
+<entry>
+<ent_seq>1576260</ent_seq>
+<k_ele>
+<keb>一日</keb>
+<ke_pri>ichi1</ke_pri>
+</k_ele>
+<k_ele>
+<keb>１日</keb>
+<ke_pri>spec1</ke_pri>
+</k_ele>
+<r_ele>
+<reb>いちにち</reb>
+<re_pri>ichi1</re_pri>
+</r_ele>
+<r_ele>
+<reb>ついたち</reb>
+</r_ele>
+<r_ele>
+<reb>いちじつ</reb>
+</r_ele>
+<r_ele>
+<reb>ひとひ</reb>
+<re_restr>１日</re_restr>
+</r_ele>
+<sense>
+<pos>&n;</pos>
+<pos>&adv;</pos>
+<gloss>one day</gloss>
+</sense>
+<sense>
+<pos>&n;</pos>
+<misc>&uk;</misc>
+<gloss>all day (long)</gloss>
+<gloss>the whole day</gloss>
+</sense>
+</entry>
+<entry>
+<ent_seq>1150050</ent_seq>
+<k_ele>
+<keb>阿鼻叫喚</keb>
+</k_ele>
+<r_ele>
+<reb>あびきょうかん</reb>
+</r_ele>
+<sense>
+<pos>&n;</pos>
+<misc>&yoji;</misc>
+<gloss>agonizing cries</gloss>
+<gloss>pandemonium</gloss>
+</sense>
+</entry>
+</JMdict>

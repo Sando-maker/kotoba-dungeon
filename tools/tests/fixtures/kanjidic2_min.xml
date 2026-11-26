@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kanjidic2>
+<header>
+<file_version>4</file_version>
+<database_version>2025-001</database_version>
+</header>
+<character>
+<literal>璧</literal>
+<codepoint>
+<cp_value cp_type="ucs">74a7</cp_value>
+<cp_value cp_type="jis208">1-64-90</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">96</rad_value>
+</radical>
+<misc>
+<grade>8</grade>
+<stroke_count>18</stroke_count>
+</misc>
+<reading_meaning>
+<rmgroup>
+<reading r_type="pinyin">bi4</reading>
+<reading r_type="korean_h">벽</reading>
+<reading r_type="ja_on">ヘキ</reading>
+<reading r_type="ja_kun">たま</reading>
+<meaning>sphere</meaning>
+<meaning>ball</meaning>
+<meaning m_lang="fr">sphère</meaning>
+</rmgroup>
+</reading_meaning>
+</character>
+<character>
+<literal>日</literal>
+<codepoint>
+<cp_value cp_type="ucs">65e5</cp_value>
+<cp_value cp_type="jis208">1-38-92</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">72</rad_value>
+</radical>
+<misc>
+<grade>1</grade>
+<stroke_count>4</stroke_count>
+<jlpt>4</jlpt>
+</misc>
+<reading_meaning>
+<rmgroup>
+<reading r_type="ja_on">ニチ</reading>
+<reading r_type="ja_on">ジツ</reading>
+<reading r_type="ja_kun">ひ</reading>
+<reading r_type="ja_kun">-び</reading>
+<reading r_type="ja_kun">ひ.る</reading>
+<reading r_type="ja_kun">あ.かり</reading>
+<meaning>day</meaning>
+<meaning>sun</meaning>
+<meaning m_lang="fr">jour</meaning>
+<meaning m_lang="es">día</meaning>
+</rmgroup>
+<nanori>あ</nanori>
+</reading_meaning>
+</character>
+<character>
+<literal>鬱</literal>
+<codepoint>
+<cp_value cp_type="ucs">9b31</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">192</rad_value>
+</radical>
+<misc>
+<stroke_count>29</stroke_count>
+</misc>
+</character>
+</kanjidic2>
