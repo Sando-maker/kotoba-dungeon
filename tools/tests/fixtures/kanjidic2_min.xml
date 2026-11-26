@@ -71,4 +71,110 @@
 <stroke_count>29</stroke_count>
 </misc>
 </character>
+<character>
+<literal>推</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-31-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">64</rad_value>
+</radical>
+<misc>
+<grade>6</grade>
+</misc>
+</character>
+<character>
+<literal>敲</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-58-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">66</rad_value>
+</radical>
+<misc>
+</misc>
+</character>
+<character>
+<literal>姑</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-24-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">38</rad_value>
+</radical>
+<misc>
+</misc>
+</character>
+<character>
+<literal>息</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-34-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">61</rad_value>
+</radical>
+<misc>
+<grade>3</grade>
+</misc>
+</character>
+<character>
+<literal>完</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-20-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">40</rad_value>
+</radical>
+<misc>
+<grade>4</grade>
+</misc>
+</character>
+<character>
+<literal>安</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-16-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">40</rad_value>
+</radical>
+<misc>
+<grade>3</grade>
+</misc>
+</character>
+<character>
+<literal>心</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-31-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">61</rad_value>
+</radical>
+<misc>
+<grade>2</grade>
+</misc>
+</character>
+<character>
+<literal>立</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-46-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">117</rad_value>
+</radical>
+<misc>
+<grade>1</grade>
+</misc>
+</character>
+<character>
+<literal>命</literal>
+<codepoint>
+<cp_value cp_type="jis208">1-44-01</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">30</rad_value>
+</radical>
+<misc>
+<grade>3</grade>
+</misc>
+</character>
 </kanjidic2>
