@@ -1,0 +1,91 @@
+// Item catalog. Hooks are pure: (ctx) => value, ctx = {item, combo, player, isWrongNote}.
+// Extra hook: instakill(ctx) -> boolean, checked on a correct answer.
+// Tools' use(battle, rng) returns a new battle; the caller removes the used tool.
+
+// Null out `count` wrong choices of the current question (no-op without a question).
+export function removeWrongChoices(battle, count, rng) {
+  const q = battle.question;
+  if (!q) return battle;
+  let idx = q.choices.map((c, i) => i).filter(i => i !== q.answerIndex && q.choices[i] !== null);
+  if (rng) idx = rng.shuffle(idx);
+  const kill = new Set(idx.slice(0, count));
+  return { ...battle, question: { ...q, choices: q.choices.map((c, i) => (kill.has(i) ? null : c)) } };
+}
+
+export function heal(battle, pct) {
+  const p = battle.player;
+  return { ...battle, player: { ...p, hp: Math.min(p.maxHp, p.hp + Math.round(p.maxHp * pct)) } };
+}
+
+const READING_TYPES = ['reading', 'kanji_on', 'kanji_kun'];
+const typeMul = (types, mul) => ({ damageMul: (c) => (c.item && types.includes(c.item.type) ? mul : 1) });
+const healTool = (id, rarity, name, pct) => ({
+  id, kind: 'tool', rarity, name, desc: `체력을 최대 체력의 ${Math.round(pct * 100)}% 회복한다.`,
+  use: (b) => heal(b, pct),
+});
+
+export const ITEMS = [
+  // ---- weapons ----
+  { id: 'reading_blade', kind: 'weapon', rarity: 'rare', name: '독음의 검', desc: '읽기·음독·훈독 문제를 맞히면 데미지 2배.', hooks: typeMul(READING_TYPES, 2) },
+  { id: 'combo_gauntlet', kind: 'weapon', rarity: 'rare', name: '연격의 장갑', desc: '콤보 1당 공격력 +5%.', hooks: { damageMul: (c) => 1 + 0.05 * c.combo } },
+  { id: 'lucky_blade', kind: 'weapon', rarity: 'rare', name: '행운의 칼날', desc: '콤보 3 이상일 때 데미지 1.5배.', hooks: { damageMul: (c) => (c.combo >= 3 ? 1.5 : 1) } },
+  { id: 'iron_sword', kind: 'weapon', rarity: 'common', name: '철검', desc: '모든 데미지 +20%.', hooks: { damageMul: () => 1.2 } },
+  { id: 'heavy_club', kind: 'weapon', rarity: 'common', name: '묵직한 몽둥이', desc: '모든 데미지 +15%.', hooks: { damageMul: () => 1.15 } },
+  { id: 'kana_hammer', kind: 'weapon', rarity: 'common', name: '가나 망치', desc: '가나 문제를 맞히면 데미지 1.5배.', hooks: typeMul(['kana'], 1.5) },
+  { id: 'writing_bow', kind: 'weapon', rarity: 'common', name: '표기의 활', desc: '한자 쓰기 문제를 맞히면 데미지 1.5배.', hooks: typeMul(['writing'], 1.5) },
+  { id: 'yoji_spear', kind: 'weapon', rarity: 'common', name: '사자성어 창', desc: '사자성어 문제를 맞히면 데미지 1.5배.', hooks: typeMul(['yoji'], 1.5) },
+  { id: 'kanji_axe', kind: 'weapon', rarity: 'common', name: '한자 도끼', desc: '한자 음독·훈독 문제를 맞히면 데미지 1.4배.', hooks: typeMul(['kanji_on', 'kanji_kun'], 1.4) },
+  { id: 'note_dagger', kind: 'weapon', rarity: 'common', name: '오답노트 단검', desc: '오답노트 문제를 맞히면 데미지 1.5배.', hooks: { damageMul: (c) => (c.isWrongNote ? 1.5 : 1) } },
+
+  // ---- tools ----
+  { id: 'eraser', kind: 'tool', rarity: 'common', name: '지우개', desc: '현재 문제의 오답 보기 2개를 지운다.', use: (b, rng) => removeWrongChoices(b, 2, rng) },
+  { id: 'eraser_plus', kind: 'tool', rarity: 'rare', name: '고급 지우개', desc: '현재 문제의 오답 보기 3개를 지운다.', use: (b, rng) => removeWrongChoices(b, 3, rng) },
+  { id: 'hint_scroll', kind: 'tool', rarity: 'common', name: '힌트 두루마리', desc: '현재 문제의 오답 보기 1개를 지운다.', use: (b, rng) => removeWrongChoices(b, 1, rng) },
+  { id: 'skip_scroll', kind: 'tool', rarity: 'common', name: '건너뛰기 두루마리', desc: '이 문제를 건너뛴다. 피해도 없고 콤보도 유지된다.', use: (b) => ({ ...b, question: null }) },
+  healTool('small_potion', 'common', '작은 물약', 0.2),
+  healTool('potion', 'common', '물약', 0.4),
+  healTool('big_potion', 'rare', '큰 물약', 0.7),
+  healTool('bandage', 'common', '붕대', 0.15),
+  healTool('herb', 'common', '약초', 0.3),
+  healTool('elixir', 'rare', '엘릭서', 1),
+
+  // ---- abilities ----
+  { id: 'half_strike', kind: 'ability', rarity: 'rare', name: '반격의 일격', desc: '오답이어도 적에게 절반 데미지를 준다.', hooks: { onWrong: (c) => ({ damage: Math.max(1, Math.floor(c.player.atk / 2)) }) } },
+  { id: 'yoji_execute', kind: 'ability', rarity: 'rare', name: '사자성어 처형', desc: '사자성어 문제를 맞히면 적을 즉사시킨다.', hooks: { instakill: (c) => !!c.item && c.item.type === 'yoji' } },
+  { id: 'big_hourglass', kind: 'ability', rarity: 'rare', name: '큰 모래시계', desc: '제한 시간 +60%.', hooks: { timeMul: () => 1.6 } },
+  { id: 'vengeance', kind: 'ability', rarity: 'rare', name: '복수심', desc: '오답일 때 적에게 공격력의 30% 데미지를 준다.', hooks: { onWrong: (c) => ({ damage: Math.max(1, Math.floor(c.player.atk * 0.3)) }) } },
+  { id: 'hourglass', kind: 'ability', rarity: 'common', name: '모래시계', desc: '제한 시간 +30%.', hooks: { timeMul: () => 1.3 } },
+  { id: 'pocket_watch', kind: 'ability', rarity: 'common', name: '회중시계', desc: '제한 시간 +15%.', hooks: { timeMul: () => 1.15 } },
+  { id: 'crit_focus', kind: 'ability', rarity: 'common', name: '집중력', desc: '콤보 5 이상일 때 데미지 1.5배.', hooks: { damageMul: (c) => (c.combo >= 5 ? 1.5 : 1) } },
+  { id: 'notebook_focus', kind: 'ability', rarity: 'common', name: '복습의 힘', desc: '오답노트 문제를 맞히면 데미지 1.3배.', hooks: { damageMul: (c) => (c.isWrongNote ? 1.3 : 1) } },
+  { id: 'steady_hand', kind: 'ability', rarity: 'common', name: '침착한 손', desc: '콤보 0일 때 데미지 1.3배.', hooks: { damageMul: (c) => (c.combo === 0 ? 1.3 : 1) } },
+  { id: 'thorn_armor', kind: 'ability', rarity: 'common', name: '가시 갑옷', desc: '오답일 때 적에게 3 데미지를 준다.', hooks: { onWrong: () => ({ damage: 3 }) } },
+];
+
+const BY_ID = new Map(ITEMS.map(i => [i.id, i]));
+export const getItem = (id) => BY_ID.get(id);
+
+const weight = (i) => (i.rarity === 'rare' ? 1 : 3);
+
+function weightedDraw(pool, rng) {
+  const total = pool.reduce((s, i) => s + weight(i), 0);
+  let r = rng.next() * total;
+  for (const i of pool) { r -= weight(i); if (r < 0) return i; }
+  return pool[pool.length - 1];
+}
+
+// 3 distinct items; boss guarantees >=1 rare. ownedIds: non-tool items already owned are not offered.
+export function rollRewards(rng, { boss = false } = {}, ownedIds = []) {
+  const owned = new Set(ownedIds);
+  let pool = ITEMS.filter(i => i.kind === 'tool' || !owned.has(i.id));
+  if (pool.length < 3) pool = ITEMS.slice();
+  const picks = [];
+  const rest = pool.slice();
+  const take = (item) => { picks.push(item); rest.splice(rest.indexOf(item), 1); };
+  if (boss) {
+    const rares = rest.filter(i => i.rarity === 'rare');
+    take(weightedDraw(rares.length ? rares : rest, rng));
+  }
+  while (picks.length < 3) take(weightedDraw(rest, rng));
+  return rng.shuffle(picks);
+}

@@ -5,7 +5,17 @@
 <pre id="log"></pre>
 <script type="module">
   import { run } from './harness.js';
-  await import('./question.test.js');
+  const modules = ['./question.test.js', './items.test.js', './combat.test.js'];
+  const fails = [];
+  for (const m of modules) {
+    try { await import(m); }
+    catch (e) { fails.push(`IMPORT FAIL: ${m}: ${e && e.message ? e.message : e}`); }
+  }
   await run();
+  if (fails.length) {
+    document.getElementById('result').textContent = fails[0] + (fails.length > 1 ? ` (+${fails.length - 1} more)` : '');
+    const log = document.getElementById('log');
+    log.textContent = fails.join('\n') + '\n' + log.textContent;
+  }
 </script>
 </body></html>
