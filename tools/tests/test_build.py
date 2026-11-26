@@ -6,7 +6,10 @@ from pathlib import Path
 import random
 import re
 
-from tools.build_data import _select, build, build_items
+from tools.build_data import (
+    ALT_PAIRS, _select, build, build_items, kanji_banned_readings, lexicon, okurigana_index,
+    variant_groups,
+)
 from tools.distractors import strip_okurigana
 from tools.audit_data import audit
 
@@ -107,6 +110,14 @@ KANJI = {k["literal"]: k for k in [
     K("法", 4, 43, 85, ["ほう"]),
     K("夜", 2, 44, 36, ["や"]),
     K("闇", None, 17, 169, ["あん"], ["やみ"]),
+    # kanji + okurigana keb leak: 観せる (みせる) makes み（せる） valid for 觀 (variant)
+    K("觀", None, 75, 147, ["かん"], ["みる"], variants=["観"], kun_display=["み（る）"]),
+    K("観", 4, 20, 147, ["かん"], ["みる"], kun_display=["み（る）"]),
+    K("見", 1, 24, 147, ["けん"], ["みる", "みえる", "みせる"],
+      kun_display=["み（る）", "み（える）", "み（せる）"]),
+    K("覚", 4, 19, 147, ["かく"], ["おぼえる", "さめる"],
+      kun_display=["おぼ（える）", "さ（める）"]),
+    K("親", 2, 31, 147, ["しん"], ["おや", "したしい"], kun_display=["おや", "した（しい）"]),
 ]}
 
 ENTRIES = [
@@ -129,6 +140,8 @@ ENTRIES = [
     E(21, ["跨座式"], ["こざしき"], ["straddle-beam type"]),
     E(22, ["如法暗夜"], ["にょほうあんや"], ["pitch darkness"], misc=["yoji"]),
     E(23, ["癖國"], ["へきこく"]),
+    E(24, ["観せる"], ["みせる"]),
+    E(25, ["親ろ"], ["ちかろ"]),  # made-up: stem ちか is not a listed reading of 親
 ]
 JLPT = {1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5, 9: 5, 10: 5, 15: 5, 16: 5}
 
@@ -212,6 +225,18 @@ class BuildItemsTest(unittest.TestCase):
         z, it = self.ids["k:糟:kun"]
         self.assertEqual(it["answer"], "ぬか")
         self.assertNotIn("かす", it["distractors"])
+
+    def test_kanji_ban_includes_okurigana_keb_readings(self):
+        z, it = self.ids["k:觀:kun"]
+        self.assertEqual(it["answer"], "み（る）")
+        self.assertNotIn("み（せる）", it["distractors"])
+        rb, _, _ = lexicon(ENTRIES)
+        groups = variant_groups(KANJI, ALT_PAIRS)
+        banned = kanji_banned_readings("觀", KANJI, groups, rb, okurigana_index(rb))
+        self.assertIn("みせる", banned)   # reading of 観せる (group member + okurigana)
+        banned = kanji_banned_readings("親", KANJI, groups, rb, okurigana_index(rb))
+        self.assertIn("ちかろ", banned)   # 親ろ -> ちかろ
+        self.assertIn("ちか", banned)     # its stem (reading minus okurigana ろ)
 
     def test_kanji_readings_hiragana_only(self):
         self.assertNotIn("k:粍:kun", self.ids)   # only a katakana kun
@@ -297,6 +322,11 @@ class BuildItemsTest(unittest.TestCase):
         self.assertEqual(len(v), 1, v)
         v = audit(self._kanji_bad("k:糟:kun", "kanji_kun", "糟", "こめ",
                                   ["こな", "つぶ", "とぼしい"]), KANJI, ENTRIES)
+        self.assertEqual(len(v), 1, v)
+
+    def test_audit_catches_okurigana_keb_leak(self):
+        v = audit(self._kanji_bad("k:觀:kun", "kanji_kun", "觀", "み（る）",
+                                  ["み（せる）", "おぼ（える）", "した（しい）"]), KANJI, ENTRIES)
         self.assertEqual(len(v), 1, v)
 
     def test_audit_catches_alternate_spelling(self):

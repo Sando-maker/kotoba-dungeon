@@ -35,14 +35,17 @@ YOJI_SHARE = 0.15  # share of the cap reserved for yoji items
 PRI_TAGS = {"ichi1", "news1"} | {f"nf{i:02d}" for i in range(1, 25)}
 POOL_SAMPLE = 30
 
-# Accepted alternate spellings that are not KANJIDIC variants: pairs from the 1956
-# 「同音の漢字による書きかえ」 list (e.g. 坐→座 跨坐式/跨座式, 闇→暗 如法闇夜/如法暗夜,
-# 煉→練/錬, 註→注, 廻→回, 歎→嘆, 蹟→跡, 叡→英, 稀→希, 綜→総, 輯/蒐→集) plus 叡/睿.
+# Accepted alternate spellings that are not KANJIDIC variants. Each entry is a
+# two-character PAIR (new form, old/alternate form), not a word. Most follow the
+# 1956 「同音の漢字による書きかえ」 substitutions (e.g. 坐→座 跨坐式/跨座式,
+# 闇→暗 如法闇夜/如法暗夜, 煉→練/錬, 註→注, 廻→回, 歎→嘆, 蹟→跡, 叡→英, 稀→希,
+# 綜→総, 輯/蒐→集). Additions of my own, not claimed to be from that list:
+# 包繃 / 包庖 (包帯/繃帯, 包丁/庖丁) and 叡睿 (叡 and its variant-like form).
 # Each pair is treated like a variant pair: never a substitute for the other, and
 # folded together when checking whether a substitution spells a real word.
 ALT_PAIRS = [
     "座坐", "暗闇", "錬煉", "練煉", "注註", "回廻", "嘆歎", "跡蹟", "英叡", "叡睿",
-    "希稀", "総綜", "集輯", "集蒐", "知智", "編篇", "散撒", "包繃", "包庖", "漏洩",
+    "希稀", "総綜", "集輯", "集蒐", "知智", "編篇", "散撒", "包繃", "包庖",
     "溶熔", "溶鎔", "反叛", "世輿", "賛讃", "選銓", "先尖", "殿澱", "用傭", "略掠",
     "欲慾", "枯涸", "留溜", "広弘", "放抛", "喫吃", "発醗", "途杜", "連聯", "鉱礦",
     "没歿", "両輛", "台颱", "決蹶", "選撰", "差叉", "害碍", "御禦", "格恰", "影翳",
@@ -139,23 +142,47 @@ class _KebSet:
         return w in self.kebs or self.fold(w) in self.folded
 
 
-def kanji_banned_readings(lit, kanji, groups, readings_by_keb):
-    """Readings valid for the lone kanji `lit`: KANJIDIC on+kun of it and of its
-    variant/alternate group, plus the JMdict readings of those kanji as kebs."""
+_OKURI_KEB_RE = re.compile("^(.)([ぁ-ゖ]+)$")
+
+
+def okurigana_index(readings_by_keb):
+    """kanji -> readings of JMdict kebs written as that one kanji + hiragana okurigana
+    (観せる -> みせる), plus each reading's stem when the reading ends with the
+    okurigana (みせる minus せる -> み)."""
+    index = {}
+    for keb, readings in readings_by_keb.items():
+        m = _OKURI_KEB_RE.match(keb)
+        if not m or not _KANJI_RE.match(m.group(1)):
+            continue
+        out = index.setdefault(m.group(1), set())
+        okuri = m.group(2)
+        for r in readings:
+            out.add(r)
+            if r.endswith(okuri) and len(r) > len(okuri):
+                out.add(r[:-len(okuri)])
+    return index
+
+
+def kanji_banned_readings(lit, kanji, groups, readings_by_keb, okuri=None):
+    """Readings valid for the kanji `lit`: KANJIDIC on+kun of it and of its
+    variant/alternate group, the JMdict readings of those kanji as lone kebs, and
+    (via `okuri`, from okurigana_index) readings of kanji+okurigana kebs."""
     banned = set()
     for x in {lit} | set(groups.get(lit, ())):
         if x in kanji:
             banned |= set(kanji[x]["on"]) | set(kanji[x]["kun"])
         banned |= set(readings_by_keb.get(x, ()))
+        if okuri:
+            banned |= okuri.get(x, set())
     return banned
 
 
-def reading_valid_set(keb, readings_by_keb, kanji, groups=None):
+def reading_valid_set(keb, readings_by_keb, kanji, groups=None, okuri=None):
     """Readings never offered as wrong answers for `keb`: every JMdict reading of it
     and, for a lone kanji, everything kanji_banned_readings bans."""
     valid = set(readings_by_keb.get(keb, ()))
     if len(keb) == 1 and keb in kanji:
-        valid |= kanji_banned_readings(keb, kanji, groups or {}, readings_by_keb)
+        valid |= kanji_banned_readings(keb, kanji, groups or {}, readings_by_keb, okuri)
     return valid
 
 
@@ -260,6 +287,7 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP, kanji_share=KANJI_SHAR
     variants = variant_groups(kanji, ALT_PAIRS)
     readings_by_keb, kebs_by_reading, all_kebs = lexicon(entries)
     real_words = _KebSet(all_kebs, variants)
+    okuri = okurigana_index(readings_by_keb)
 
     word_cands = list(_word_candidates(entries, jlpt, kanji))
     pools = {}
@@ -275,7 +303,8 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP, kanji_share=KANJI_SHAR
         seq = e["seq"]
         if kind == "reading":
             d = reading_distractors(reading,
-                                    reading_valid_set(keb, readings_by_keb, kanji, variants),
+                                    reading_valid_set(keb, readings_by_keb, kanji, variants,
+                                                      okuri),
                                     pools[zone].sample(reading, rng), rng)
             item = {"id": f"w:{seq}:{keb}:r", "type": "reading", "prompt": keb,
                     "answer": reading, "distractors": d, "gloss": gloss}
@@ -305,7 +334,7 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP, kanji_share=KANJI_SHAR
         if zone not in (6, 7):
             continue
         same_radical = maps[tier_of(zone)][2].get(k["radical"], [])
-        banned = kanji_banned_readings(lit, kanji, variants, readings_by_keb)
+        banned = kanji_banned_readings(lit, kanji, variants, readings_by_keb, okuri)
         for kind in ("on", "kun"):
             usable = usable_kanji_readings(k, kind)
             if not usable:

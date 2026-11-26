@@ -66,12 +66,24 @@ def audit(zones, kanji, entries):
 
     folded_kebs = {fold(k) for k in all_kebs}
 
+    # Readings of "one kanji + hiragana" kebs (観せる -> みせる), and their stems (み).
+    with_okurigana = {}
+    for keb, readings in readings_by_keb.items():
+        head, tail = keb[:1], keb[1:]
+        if not tail or not re.fullmatch(_HIRA, tail) or re.fullmatch(_HIRA, head):
+            continue
+        for r in readings:
+            with_okurigana.setdefault(head, set()).add(r)
+            if r.endswith(tail) and len(r) > len(tail):
+                with_okurigana[head].add(r[:-len(tail)])
+
     def lone_kanji_valid(lit):
         valid = set()
         for x in eq.get(lit, {lit}) | {lit}:
             if x in kanji:
                 valid |= set(kanji[x]["on"]) | set(kanji[x]["kun"])
             valid |= readings_by_keb.get(x, set())
+            valid |= with_okurigana.get(x, set())
         return valid
 
     def is_real_word(w):
