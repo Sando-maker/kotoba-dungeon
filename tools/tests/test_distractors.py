@@ -63,6 +63,49 @@ class MutationTest(unittest.TestCase):
         self.assertIn("きょ", reading_mutations("きよ"))
 
 
+class WellFormedTsuTest(unittest.TestCase):
+    def test_tsu_before_voiced_or_h_row_rejected(self):
+        for s in ["がっごう", "いっば", "かっざ", "あっど", "いっは", "いっふ", "いっびゃ"]:
+            self.assertFalse(is_well_formed_reading(s), s)
+        for s in ["がっこう", "いっぱい", "しゅっぱつ", "きっぷ", "いった"]:
+            self.assertTrue(is_well_formed_reading(s), s)
+
+    def test_tsu_after_n_rejected(self):
+        self.assertFalse(is_well_formed_reading("かんっぺき"))
+
+    def test_mutation_tsu_rules(self):
+        self.assertNotIn("がっごう", reading_mutations("がっこう"))
+        self.assertNotIn("かんっぺき", reading_mutations("かんぺき"))
+        self.assertNotIn("こうっこう", reading_mutations("こうこう"))
+        self.assertNotIn("せいっかつ", reading_mutations("せいかつ"))
+        self.assertIn("がくっこう", reading_mutations("がくこう"))
+        self.assertIn("さっき", reading_mutations("さき"))
+        for r in ["がっこう", "かんぺき", "こうこう", "せいかつ", "らーめんか"]:
+            for m in reading_mutations(r):
+                self.assertNotIn("んっ", m)
+                self.assertNotIn("ーっ", m)
+                self.assertNotIn("うっ", m[1:])
+                self.assertNotIn("いっ", m[1:])
+
+
+class VariantTest(unittest.TestCase):
+    def test_writing_skips_variant_substitutes(self):
+        kby = {"こく": ["国", "國", "告", "刻", "黒"], "かい": ["会", "回", "界"]}
+        variants = {"国": {"國"}, "國": {"国"}}
+        for seed in range(10):
+            out = writing_distractors("国会", "こっかい", kby, set(), random.Random(seed),
+                                      variants=variants)
+            self.assertNotIn("國会", out)
+            self.assertIn("告会", out)
+
+    def test_yoji_skips_variant_substitutes(self):
+        kby = {"こく": ["国", "國", "告", "刻", "黒"]}
+        variants = {"國": {"国"}, "国": {"國"}}
+        for seed in range(10):
+            r = yoji_blank("国二三四", kby, set(), random.Random(seed), variants=variants)
+            self.assertEqual(set(r[2]), {"告", "刻", "黒"})
+
+
 class DistractorTest(unittest.TestCase):
     def test_distractors_exclude_all_valid_readings(self):
         valid = {"いちにち", "ついたち", "いちじつ"}

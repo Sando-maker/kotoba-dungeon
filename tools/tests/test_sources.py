@@ -26,6 +26,13 @@ class SourcesTest(unittest.TestCase):
         self.assertIsNone(k["鬱"]["grade"])
         self.assertEqual(k["鬱"]["on"], [])
 
+    def test_kanjidic_variants(self):
+        k = parse_kanjidic(FIX / "kanjidic2_min.xml")
+        self.assertEqual(k["國"]["variants"], ["国"])   # jis208 code resolved
+        self.assertEqual(k["學"]["variants"], ["学"])   # ucs hex resolved; unknown jis212 dropped
+        self.assertEqual(k["国"]["variants"], [])      # no variant listed on this side
+        self.assertEqual(k["日"]["variants"], [])
+
     def test_jmdict_parse(self):
         entries = parse_jmdict(FIX / "jmdict_min.xml")
         self.assertEqual([e["seq"] for e in entries][:2], [1576260, 1150050])

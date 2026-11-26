@@ -177,4 +177,71 @@
 <grade>3</grade>
 </misc>
 </character>
+<character>
+<literal>国</literal>
+<codepoint>
+<cp_value cp_type="ucs">56fd</cp_value>
+<cp_value cp_type="jis208">1-25-81</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">31</rad_value>
+</radical>
+<misc>
+<grade>2</grade>
+</misc>
+<reading_meaning>
+<rmgroup>
+<reading r_type="ja_on">コク</reading>
+<reading r_type="ja_kun">くに</reading>
+<meaning>country</meaning>
+</rmgroup>
+</reading_meaning>
+</character>
+<character>
+<literal>國</literal>
+<codepoint>
+<cp_value cp_type="ucs">570b</cp_value>
+<cp_value cp_type="jis208">1-52-02</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">31</rad_value>
+</radical>
+<misc>
+<variant var_type="jis208">1-25-81</variant>
+<variant var_type="nelson_c">1037</variant>
+</misc>
+<reading_meaning>
+<rmgroup>
+<reading r_type="ja_on">コク</reading>
+<meaning>country</meaning>
+</rmgroup>
+</reading_meaning>
+</character>
+<character>
+<literal>學</literal>
+<codepoint>
+<cp_value cp_type="ucs">5b78</cp_value>
+<cp_value cp_type="jis208">1-53-60</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">39</rad_value>
+</radical>
+<misc>
+<variant var_type="ucs">5b66</variant>
+<variant var_type="jis212">9-99-99</variant>
+</misc>
+</character>
+<character>
+<literal>学</literal>
+<codepoint>
+<cp_value cp_type="ucs">5b66</cp_value>
+<cp_value cp_type="jis208">1-19-56</cp_value>
+</codepoint>
+<radical>
+<rad_value rad_type="classical">39</rad_value>
+</radical>
+<misc>
+<grade>1</grade>
+</misc>
+</character>
 </kanjidic2>

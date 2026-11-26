@@ -28,6 +28,11 @@ for _g in _VOICING_GROUPS:
     for _c in _g:
         _VOICING[_c] = [x for x in _g if x != _c]
 
+# After っ these cannot follow in a (hiragana) word reading: vowels, ん, っ,
+# voiced kana (が-ぼ rows) and the h-row. The p-row (いっぱい) is allowed.
+_NOT_AFTER_TSU = (set("あいうえおんっ") | set("がぎぐげござじずぜぞだぢづでどばびぶべぼ")
+                  | set("はひふへほ"))
+
 _SMALL_LARGE = {"ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "や": "ゃ", "ゆ": "ゅ", "よ": "ょ"}
 
 
@@ -38,10 +43,23 @@ def is_well_formed_reading(s):
     if s[-1] == "っ":
         return False
     for i, c in enumerate(s):
-        if c == "っ" and s[i + 1] in "あいうえおんっ":
+        if c == "っ" and s[i + 1] in _NOT_AFTER_TSU:
+            return False
+        if c == "ん" and s[i + 1:i + 2] == "っ":
             return False
         if c in "ゃゅょ" and (i == 0 or s[i - 1] not in _I_ROW):
             return False
+    return True
+
+
+def _tsu_may_follow(reading, j):
+    """May っ be inserted right after reading[j]? Not after ん/っ/ー, nor after a
+    non-initial う/い (a long vowel or diphthong tail: こうっこう, せいっかつ)."""
+    c = reading[j]
+    if c in "んっー":
+        return False
+    if c in "うい" and j > 0:
+        return False
     return True
 
 
@@ -49,7 +67,8 @@ def reading_mutations(reading):
     """Plausible-looking misreadings, one change each, stable order, deduped.
 
     Rules: voicing toggles, long-vowel insert/delete (う after o-row/ょ/ゅ,
-    い after e-row), っ insert (before k/s/t/p-row) / delete, small<->large ゃゅょ
+    い after e-row), っ insert (before k/s/t/p-row; not after ん/っ/ー or a
+    non-initial う/い) / delete, small<->large ゃゅょ
     after i-row kana. Only well-formed results are kept; the input is excluded.
     """
     out = []
@@ -72,7 +91,7 @@ def reading_mutations(reading):
                 out.append(reading[:i + 1] + reading[i + 2:])
             else:
                 out.append(reading[:i + 1] + "い" + reading[i + 1:])
-        if i > 0 and c in _TSU_BEFORE and reading[i - 1] != "っ":
+        if i > 0 and c in _TSU_BEFORE and _tsu_may_follow(reading, i - 1):
             out.append(reading[:i] + "っ" + reading[i:])
     seen = set()
     result = []
@@ -116,28 +135,35 @@ def _reverse_map(kanji_by_on):
     return rev
 
 
-def _substitutes(ch, kanji_by_on, on_by_kanji):
-    """Other kanji sharing any on-reading with ch, sorted (stable)."""
+def _substitutes(ch, kanji_by_on, on_by_kanji, variants=None):
+    """Other kanji sharing any on-reading with ch, sorted (stable). Kanji that are
+    variant/old forms of ch in either direction (per `variants`: kanji -> set of
+    variant kanji) are never substitutes: 國 for 国 is not a wrong answer."""
     found = set()
     for on in on_by_kanji.get(ch, ()):
         found.update(kanji_by_on.get(on, ()))
     found.discard(ch)
+    if variants:
+        found -= set(variants.get(ch, ()))
+        found = {s for s in found if ch not in variants.get(s, ())}
     return sorted(found)
 
 
-def writing_distractors(keb, reading, kanji_by_on, all_kebs, rng, on_by_kanji=None):
+def writing_distractors(keb, reading, kanji_by_on, all_kebs, rng, on_by_kanji=None,
+                        variants=None):
     """Replace one kanji of `keb` with another kanji sharing an on-reading.
 
     `kanji_by_on` maps on-reading -> [kanji]. `on_by_kanji` (kanji -> [on]) is
     optional; when omitted it is derived by reversing `kanji_by_on`. Results found
     in `all_kebs` (real words, possibly valid homophones) and keb itself are
-    excluded. `reading` is currently unused.
+    excluded, as are variant-form substitutions (see _substitutes). `reading` is
+    currently unused.
     """
     if on_by_kanji is None:
         on_by_kanji = _reverse_map(kanji_by_on)
     cands = []
     for i, ch in enumerate(keb):
-        for s in _substitutes(ch, kanji_by_on, on_by_kanji):
+        for s in _substitutes(ch, kanji_by_on, on_by_kanji, variants):
             w = keb[:i] + s + keb[i + 1:]
             if w != keb and w not in all_kebs:
                 cands.append(w)
@@ -162,7 +188,7 @@ def kanji_reading_distractors(k, same_radical, rng, kind):
     return cands if len(cands) >= MIN_DISTRACTORS else []
 
 
-def yoji_blank(keb, kanji_by_on, all_yoji, rng, on_by_kanji=None):
+def yoji_blank(keb, kanji_by_on, all_yoji, rng, on_by_kanji=None, variants=None):
     """Blank one kanji of a four-character idiom.
 
     Returns (prompt, answer, distractors) or None. Distractors share an on-reading
@@ -173,7 +199,7 @@ def yoji_blank(keb, kanji_by_on, all_yoji, rng, on_by_kanji=None):
         on_by_kanji = _reverse_map(kanji_by_on)
     options = []
     for i, ch in enumerate(keb):
-        subs = [s for s in _substitutes(ch, kanji_by_on, on_by_kanji)
+        subs = [s for s in _substitutes(ch, kanji_by_on, on_by_kanji, variants)
                 if keb[:i] + s + keb[i + 1:] not in all_yoji]
         if len(subs) >= MIN_DISTRACTORS:
             options.append((i, subs))

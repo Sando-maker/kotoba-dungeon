@@ -20,9 +20,19 @@ def _kata_to_hira(s):
     return "".join(chr(ord(c) - 0x60) if "\u30a1" <= c <= "\u30f6" else c for c in s)
 
 
+_VARIANT_TYPES = {"jis208", "jis212", "jis213", "ucs"}
+
+
 def parse_kanjidic(path):
-    """Return {literal: {literal, grade, jis_row, radical, on, kun, meanings}}."""
+    """Return {literal: {literal, grade, jis_row, radical, on, kun, meanings, variants}}.
+
+    `variants` lists the literals named by <misc><variant> (jis208/jis212/jis213/ucs),
+    resolved through the codepoints of characters in the same file; unresolvable
+    references are dropped. Only the direction stated in the file is recorded.
+    """
     result = {}
+    code_to_literal = {}
+    variant_refs = {}
     with _open_text(path) as f:
         for _, elem in ET.iterparse(f):
             if elem.tag != "character":
@@ -31,6 +41,7 @@ def parse_kanjidic(path):
             grade = elem.findtext("misc/grade")
             jis_row = None
             for cp in elem.findall("codepoint/cp_value"):
+                code_to_literal[(cp.get("cp_type"), cp.text.lower())] = literal
                 if cp.get("cp_type") == "jis208":
                     # real format is "plane-row-cell", e.g. "1-64-90"
                     jis_row = int(cp.text.split("-")[-2])
@@ -51,6 +62,11 @@ def parse_kanjidic(path):
             for m in elem.findall("reading_meaning/rmgroup/meaning"):
                 if m.get("m_lang") is None:
                     meanings.append(m.text)
+            variant_refs[literal] = [
+                (v.get("var_type"), v.text.lower())
+                for v in elem.findall("misc/variant")
+                if v.get("var_type") in _VARIANT_TYPES
+            ]
             result[literal] = {
                 "literal": literal,
                 "grade": int(grade) if grade else None,
@@ -59,8 +75,15 @@ def parse_kanjidic(path):
                 "on": on,
                 "kun": kun,
                 "meanings": meanings,
+                "variants": [],
             }
             elem.clear()
+    for literal, refs in variant_refs.items():
+        out = result[literal]["variants"]
+        for ref in refs:
+            v = code_to_literal.get(ref)
+            if v is not None and v != literal and v not in out:
+                out.append(v)
     return result
 
 
