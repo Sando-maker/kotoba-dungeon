@@ -140,6 +140,8 @@ function onAnswer(idx) {
   const q = run0.battle && run0.battle.question;
   if (!q) return;
   if (idx !== null && (idx < 0 || idx >= q.choices.length || q.choices[idx] === null)) return;
+  // A click that lands after the bar emptied (e.g. throttled background tab) counts as a timeout.
+  if (idx !== null && !state.debug && Date.now() > state.ui.deadline) idx = null;
   clearTimers();
   const item = itemById(q.itemId, run0.zone);
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;

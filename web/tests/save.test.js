@@ -69,3 +69,29 @@ test('loadMeta coerces wrong-typed fields to defaults', () => sandbox(() => {
   localStorage.setItem(KM, JSON.stringify({ version: 1, wrongNotes: null, unlockedZones: [] }));
   assertEq(loadMeta(), d, 'null object and empty zones -> default');
 }));
+
+// ---- fix round 1: semantic validation ----
+test('loadRun rejects unknown character, out-of-range zone/floor, bad question', () => sandbox(() => {
+  const good = startFloor(newRun('adventurer', 1, defaultMeta(), 5));
+  const withQ = { ...good, battle: setQuestion(good.battle, 'q1', { choices: ['a', 'b', 'c', 'd'], answerIndex: 1 }) };
+  const bads = [
+    { character: 'wizard' }, { character: 'toString' }, { zone: 8 }, { zone: -1 }, { zone: 1.5 },
+    { floor: 0 }, { floor: 6 }, { floor: 2.5 },
+    { battle: { ...withQ.battle, question: { itemId: 'q1', choices: ['a', 'b'], answerIndex: 0 } } },
+    { battle: { ...withQ.battle, question: { itemId: 'q1', choices: ['a', 'b', 'c', 'd'], answerIndex: 4 } } },
+    { battle: { ...withQ.battle, question: { itemId: 'q1', choices: 'abcd', answerIndex: 0 } } },
+    { battle: { ...withQ.battle, question: { choices: ['a', 'b', 'c', 'd'], answerIndex: 0 } } },
+  ];
+  for (const b of bads) {
+    localStorage.setItem(KR, JSON.stringify({ ...withQ, ...b }));
+    assertEq(loadRun(), null, JSON.stringify(b).slice(0, 80));
+  }
+  saveRun(withQ); assertEq(loadRun(), withQ);
+  const removed = { ...withQ, battle: { ...withQ.battle, question: { ...withQ.battle.question, choices: [null, 'b', null, 'd'] } } };
+  saveRun(removed); assertEq(loadRun(), removed, 'null (removed) choices are fine');
+}));
+test('loadMeta drops out-of-range zones and always unlocks 0', () => sandbox(() => {
+  localStorage.setItem(KM, JSON.stringify({ ...defaultMeta(), unlockedZones: [3, 9, -1, 2.5, 5], clearedZones: [0, 8, 2] }));
+  const m = loadMeta();
+  assertEq(m.unlockedZones, [0, 3, 5]); assertEq(m.clearedZones, [0, 2]);
+}));

@@ -1,4 +1,8 @@
 import { defaultMeta } from './meta.js';
+import { B } from './balance.js';
+import { CHARACTERS } from './characters.js';
+
+const isZone = (z) => Number.isInteger(z) && z >= 0 && z <= 7;
 
 const META_KEY = 'jrl.meta.v1';
 const RUN_KEY = 'jrl.run.v1';
@@ -25,7 +29,8 @@ export function loadMeta() {
     else ok = typeof v === typeof dv;
     if (!ok) out[k] = dv;
   }
-  if (!out.unlockedZones.length) out.unlockedZones = d.unlockedZones;
+  out.unlockedZones = [...new Set([0, ...out.unlockedZones.filter(isZone)])].sort((a, b) => a - b);
+  out.clearedZones = [...new Set(out.clearedZones.filter(isZone))];
   return out;
 }
 
@@ -37,7 +42,16 @@ export function loadRun() {
   if (!['zone', 'floor', 'level', 'rngState'].every(k => Number.isFinite(r[k]))) return null;
   if (!['items', 'wrongThisRun', 'zonesClearedThisRun'].every(k => Array.isArray(r[k]))) return null;
   if (!['hp', 'maxHp', 'atk'].every(k => Number.isFinite(r.player[k]))) return null;
-  if (r.battle !== null && r.battle !== undefined && (typeof r.battle !== 'object' || !r.battle.player || !r.battle.enemy)) return null;
+  if (!Object.prototype.hasOwnProperty.call(CHARACTERS, r.character)) return null;
+  if (!isZone(r.zone) || !Number.isInteger(r.floor) || r.floor < 1 || r.floor > B.floorsPerZone) return null;
+  if (r.battle !== null && r.battle !== undefined) {
+    if (typeof r.battle !== 'object' || !r.battle.player || !r.battle.enemy) return null;
+    const q = r.battle.question;
+    if (q !== null && q !== undefined) {
+      if (typeof q !== 'object' || typeof q.itemId !== 'string' || !Array.isArray(q.choices) || q.choices.length !== 4) return null;
+      if (!Number.isInteger(q.answerIndex) || q.answerIndex < 0 || q.answerIndex > 3 || typeof q.choices[q.answerIndex] !== 'string') return null;
+    }
+  }
   return r;
 }
 export function clearRun() { try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } }

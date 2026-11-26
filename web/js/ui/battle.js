@@ -8,6 +8,8 @@ function solvedForm(item) {
   return h('span', {}, ja(item.prompt), h('span', { class: 'arrow', 'aria-hidden': 'true' }, ' → '), ja(item.answer, 'ans'));
 }
 
+const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
 function popup(text, cls) { return h('span', { class: `popup ${cls}`, 'aria-hidden': 'true' }, text); }
 
 export function render(root, state, actions) {
@@ -122,7 +124,7 @@ export function render(root, state, actions) {
       h('div', { class: 'fb-row' }, h('span', { class: 'fb-label' }, '뜻(영어)'), h('span', { class: 'gloss', lang: 'en' }, item.gloss)),
       lines.length ? h('p', { class: 'fb-dmg' }, lines.join(' · ')) : null,
       h('div', { class: 'fb-foot' }, btn, h('div', { class: 'auto-bar', 'aria-hidden': 'true' }, h('span', {}))));
-    if (!state.debug) requestAnimationFrame(() => { btn.focus({ preventScroll: true }); feedback.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    if (!state.debug) requestAnimationFrame(() => { btn.focus({ preventScroll: true }); feedback.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); });
   }
 
   // ---- toolbar ----
