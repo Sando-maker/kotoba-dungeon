@@ -101,21 +101,77 @@ function centroidHit(choices, answerIndex) {
   const mins = T.map((t, i) => (t === m ? i : -1)).filter(i => i >= 0);
   return mins.includes(answerIndex) ? 1 / mins.length : 0;
 }
-test('buildChoices: centroid heuristic does not find a mutation answer', () => {
-  // Mutation pool: single edits of the answer, several sharing a position (a random
-  // triple almost always leaves the answer as the unique centroid).
-  const mut = { id: 'm', type: 'reading', answer: 'はかせ',
-    distractors: ['はがせ', 'はかぜ', 'はっかせ', 'ばかせ', 'はかせい', 'ぱかせ', 'はあかせ', 'ほかせ'] };
-  const wr = { id: 'w', type: 'writing', answer: '寒い', distractors: ['韓い', '漢い', '観い', '喚い', '官い', '干い', '簡い', '環い'] };
-  for (const it of [mut, wr]) {
-    let hit = 0;
-    const N = 400;
-    for (let s = 0; s < N; s++) {
-      const { choices, answerIndex } = buildChoices(it, makeRng(s + 1));
-      assertEq(new Set(choices).size, 4);
-      hit += centroidHit(choices, answerIndex);
-    }
-    assert(hit / N <= 0.40, `${it.id}: centroid rate ${hit / N}`);
+// The "anti-centroid" guess: drop the unique centroid (if any), guess uniformly among
+// the rest. Returns the probability that this guess hits the answer.
+function antiHit(choices, answerIndex) {
+  const T = totalDistances(choices);
+  const m = Math.min(...T);
+  const mins = T.map((t, i) => (t === m ? i : -1)).filter(i => i >= 0);
+  if (mins.length !== 1) return 1 / choices.length;
+  return mins[0] === answerIndex ? 0 : 1 / (choices.length - 1);
+}
+// The "plainest" guess: fewest kana + dakuten/handakuten (mutations mostly add voicing,
+// っ or a long vowel, so a plain answer would stand out). Ties split evenly.
+const VOICED = new Set(Array.from('がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ'));
+const marks = (s) => Array.from(s.replace(/[（）]/g, '')).reduce((n, ch) => n + 1 + (VOICED.has(ch) ? 1 : 0), 0);
+function plainHit(choices, answerIndex) {
+  const M = choices.map(marks);
+  const m = Math.min(...M);
+  const mins = M.map((t, i) => (t === m ? i : -1)).filter(i => i >= 0);
+  return mins.includes(answerIndex) ? 1 / mins.length : 0;
+}
+function guessRates(items, rngFor, N) {
+  let c = 0, a = 0, p = 0;
+  for (let n = 0; n < N; n++) {
+    const r = rngFor(n);
+    const it = items[n % items.length];
+    const { choices, answerIndex } = buildChoices(it, r);
+    assertEq(new Set(choices).size, 4);
+    assertEq(choices[answerIndex], it.answer);
+    c += centroidHit(choices, answerIndex);
+    a += antiHit(choices, answerIndex);
+    p += plainHit(choices, answerIndex);
+  }
+  return { c: c / N, a: a / N, p: p / N };
+}
+// Mutation pool: single edits of the answer, several sharing a position.
+const MUT = { id: 'm', type: 'reading', answer: 'はかせ',
+  distractors: ['はがせ', 'はかぜ', 'はっかせ', 'ばかせ', 'はかせい', 'ぱかせ', 'はあかせ', 'ほかせ'] };
+// Same-position kanji substitutions (a 4-way centroid tie is available).
+const WR = { id: 'w', type: 'writing', answer: '寒い', distractors: ['韓い', '漢い', '観い', '喚い', '官い', '干い', '簡い', '環い'] };
+// Builder output for ひけつ: single mutations at different positions plus a decoy
+// family (びけつ and its mutations びけいつ/びけづ/びっけつ, two edits from the answer).
+const DECOY = { id: 'h', type: 'reading', answer: 'ひけつ',
+  distractors: ['びけつ', 'ひげつ', 'ひけいつ', 'ひけっつ', 'ひけづ', 'ひっけつ', 'びけいつ', 'びけづ', 'びっけつ'] };
+// The same item without the decoy family: no triple can hide the answer.
+const NO_DECOY = { id: 'h0', type: 'reading', answer: 'ひけつ',
+  distractors: ['びけつ', 'ひげつ', 'ひけいつ', 'ひけっつ', 'ひけづ', 'ひっけつ'] };
+// Mutations that add and remove marks (voicing, small ょ, long vowel) plus a decoy family.
+const MIXED = { id: 'j', type: 'reading', answer: 'じょうほう',
+  distractors: ['しょうほう', 'じょほう', 'じょうぼう', 'じょうほ', 'じょうぽう', 'じようほう', 'しょほう', 'しょうぽう', 'しょうぼう'] };
+// Unrelated readings (kanji_on style): the answer is rarely the centroid by chance.
+const ON = { id: 'o', type: 'kanji_on', answer: 'しょう',
+  distractors: ['かん', 'せい', 'ちょう', 'とう', 'りょく', 'ばく', 'しん', 'こう'] };
+
+test('buildChoices: centroid and anti-centroid guesses stay near chance (synthetic)', () => {
+  for (const it of [MUT, WR, DECOY, MIXED, ON]) {
+    const { c, a } = guessRates([it], (s) => makeRng(s + 1), 800);
+    assert(c >= 0.18 && c <= 0.32, `${it.id}: centroid rate ${c}`);
+    assert(a <= 0.36, `${it.id}: anti-centroid rate ${a}`);
+  }
+  // The decoy family must not make the plainest choice a give-away when marks can be balanced.
+  const { p } = guessRates([MIXED], (s) => makeRng(s + 1), 800);
+  assert(p <= 0.32, 'plainest-choice rate ' + p);
+});
+test('buildChoices: decoy family makes the difference', () => {
+  // Without a decoy family the answer is always the centroid; with it, about 1 in 4.
+  assertEq(guessRates([NO_DECOY], (s) => makeRng(s + 1), 200).c, 1);
+  const { c } = guessRates([DECOY], (s) => makeRng(s + 1), 800);
+  assert(c < 0.32, 'centroid ' + c);
+});
+test('buildChoices: deterministic for a given rng state', () => {
+  for (const it of [MUT, WR, DECOY, MIXED, ON]) {
+    for (let s = 0; s < 20; s++) assertEq(buildChoices(it, makeRng(s), 1), buildChoices(it, makeRng(s), 1));
   }
 });
 test('buildChoices: okurigana tell avoided when possible', () => {
@@ -125,19 +181,18 @@ test('buildChoices: okurigana tell avoided when possible', () => {
     assert(choices.every(c => c.includes('（')), choices.join(','));
   }
 });
-test('buildChoices: zone 6 centroid guess rate <= 0.40 (reading+writing)', async () => {
-  const z = await loadZone(6);
-  const pool = z.items.filter(i => i.type === 'reading' || i.type === 'writing');
-  const r = makeRng(606);
-  const N = 300;
-  let hit = 0;
-  for (let n = 0; n < N; n++) {
-    const it = pool[r.int(pool.length)];
-    const { choices, answerIndex } = buildChoices(it, r);
-    hit += centroidHit(choices, answerIndex);
-  }
-  assert(hit / N <= 0.40, 'zone 6 centroid rate ' + (hit / N).toFixed(3));
-});
+for (const zone of [6, 7]) {
+  test(`buildChoices: zone ${zone} reading centroid <= 0.32, anti-centroid <= 0.38, plainest <= 0.36`, async () => {
+    const z = await loadZone(zone);
+    const items = z.items.filter(i => i.type === 'reading');
+    const pick = makeRng(600 + zone);
+    const sample = Array.from({ length: 400 }, () => items[pick.int(items.length)]);
+    const { c, a, p } = guessRates(sample, (n) => makeRng(9000 + zone * 1000 + n), 400);
+    assert(c <= 0.32, `zone ${zone} centroid rate ${c.toFixed(3)}`);
+    assert(a <= 0.38, `zone ${zone} anti-centroid rate ${a.toFixed(3)}`);
+    assert(p <= 0.36, `zone ${zone} plainest-choice rate ${p.toFixed(3)}`);
+  });
+}
 test('balance enemy ranges per zone', () => {
   for (let z = 0; z <= 7; z++) {
     const lv = 1 + z * B.startLevelBonusPerZone;

@@ -54,16 +54,29 @@ export function totalDistances(choices) {
 
 const hasOkuri = (s) => String(s).includes('（');
 
-// Lower is better; >= 100 means the answer is the unique centroid (guessable).
-function tripleScore(answer, tri, type, mutationLike) {
-  const T = totalDistances([answer, ...tri]);
-  const m = Math.min(...T);
-  const mins = T.reduce((a, t, i) => (t === m ? [...a, i] : a), []);
-  let s = 0;
-  if (mins.length === 1 && mins[0] === 0) s += 100;
-  else if (mutationLike && mins.includes(0)) s += mins.length === 2 ? 4 : mins.length === 3 ? 1 : 0;
+// Hit chance (for the answer, index 0) of guessing a choice with the smallest value:
+// 1/k if the answer is among k tied minima, else 0.
+function minHitP(vals) {
+  const m = Math.min(...vals);
+  return vals[0] === m ? 1 / vals.filter((v) => v === m).length : 0;
+}
+// Hit chance of "drop the unique minimum (if any), guess uniformly among the rest".
+function antiMinHitP(vals) {
+  const m = Math.min(...vals);
+  const k = vals.filter((v) => v === m).length;
+  if (k !== 1) return 1 / vals.length;
+  return vals[0] === m ? 0 : 1 / (vals.length - 1);
+}
+
+// "Markedness" of a kana string: kana count plus dakuten/handakuten. Mutations mostly
+// add voicing, っ or a long vowel, so the plainest choice is a natural guess too.
+const VOICED = new Set(chars('がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ'));
+const marks = (s) => chars(String(s).replace(/[（）]/g, '')).reduce((n, ch) => n + 1 + (VOICED.has(ch) ? 1 : 0), 0);
+
+// Shape penalty of a triple, lower is better (guess heuristics are handled separately).
+function shapeScore(answer, tri, type) {
   // kanji_kun okurigana tell: （…） on the answer but not the distractors, or vice versa.
-  s += 10 * tri.filter((d) => hasOkuri(d) !== hasOkuri(answer)).length;
+  let s = 10 * tri.filter((d) => hasOkuri(d) !== hasOkuri(answer)).length;
   const la = chars(answer).length;
   s += 3 * tri.reduce((acc, d) => acc + Math.max(0, Math.abs(chars(d).length - la) - 1), 0);
   if (type === 'writing') {
@@ -79,24 +92,90 @@ function tripleScore(answer, tri, type, mutationLike) {
   return s;
 }
 
-// Choose 3 wrong answers so the answer's "shape" (edit-distance centroid, okurigana,
-// length) does not give it away. Ties among the best-scoring triples are broken by rng.
+const CHANCE = 0.25;
+const SHAPE_SLACK = 2; // a cell may cost this much shape penalty over the best triple
+const COST_WEIGHT = 0.0005; // shape penalty vs squared deviation from chance
+const MIX_STEPS = 200;
+
+// Weights over cells (each {v: guess hit chances, best: shape cost}) minimising
+//   sum_k (E[v_k] - CHANCE)^2 + COST_WEIGHT * E[best]
+// on the simplex: Frank-Wolfe with exact line search (the objective is quadratic).
+// Deterministic (ties go to the lowest index).
+function mixWeights(cells) {
+  const n = cells.length, K = cells[0].v.length;
+  const w = new Array(n).fill(0);
+  const m = new Array(K).fill(0);
+  let cost = 0;
+  for (let t = 0; t < MIX_STEPS; t++) {
+    let s = 0, gs = Infinity;
+    for (let i = 0; i < n; i++) {
+      let g = COST_WEIGHT * cells[i].best;
+      if (t > 0) for (let k = 0; k < K; k++) g += 2 * (m[k] - CHANCE) * cells[i].v[k];
+      if (g < gs - 1e-12) { gs = g; s = i; }
+    }
+    let gamma = 1;
+    if (t > 0) {
+      let lin = COST_WEIGHT * (cells[s].best - cost), quad = 0;
+      for (let k = 0; k < K; k++) {
+        const d = cells[s].v[k] - m[k];
+        lin += 2 * (m[k] - CHANCE) * d;
+        quad += 2 * d * d;
+      }
+      if (lin >= 0) break; // no descent direction left: optimal
+      gamma = quad > 0 ? Math.min(1, -lin / quad) : 1;
+    }
+    for (let i = 0; i < n; i++) w[i] *= 1 - gamma;
+    w[s] += gamma;
+    for (let k = 0; k < K; k++) m[k] += gamma * (cells[s].v[k] - m[k]);
+    cost += gamma * (cells[s].best - cost);
+  }
+  return w;
+}
+
+// Choose 3 wrong answers so the answer's "shape" gives nothing away. Each triple is
+// described by the hit chances of four blind guesses on the 4 choices: the edit-distance
+// centroid (smallest total edit distance to the others), "anything but the unique
+// centroid", the farthest choice (largest total distance) and the plainest choice
+// (fewest kana + dakuten: mutations mostly add voicing, っ or a long vowel). Triples
+// with the same four values form a cell; within a cell only the best-shaped triples
+// (okurigana / length / writing-position penalties) are kept, and cells more than
+// SHAPE_SLACK above the best are dropped. mixWeights then mixes cells so that, over
+// repeated draws, every guess hits about 1 time in 4 as far as the pool allows. E.g. a
+// decoy B with two of its own mutations (B is the centroid) is mixed about 3:1 with
+// triples where the answer is the centroid; a 4-way tie is neutral on its own.
+// A cell is drawn by weight, then a triple within it, both with rng.
 function pickDistractors(item, rng) {
   const pool = [...new Set(item.distractors)].filter((d) => d !== item.answer);
   if (pool.length <= 3) return rng.shuffle(pool);
-  // Mutation-style pools (most distractors one edit away) need tie-avoidance too.
-  const mutationLike = pool.filter((d) => editDistance(d, item.answer) <= 1).length >= 3;
-  let best = Infinity, picks = [];
+  const byKey = new Map();
   for (let i = 0; i < pool.length; i++) {
     for (let j = i + 1; j < pool.length; j++) {
       for (let k = j + 1; k < pool.length; k++) {
         const tri = [pool[i], pool[j], pool[k]];
-        const s = tripleScore(item.answer, tri, item.type, mutationLike);
-        if (s < best) { best = s; picks = [tri]; } else if (s === best) picks.push(tri);
+        const ch = [item.answer, ...tri];
+        const T = totalDistances(ch);
+        const v = [minHitP(T), antiMinHitP(T), minHitP(T.map((x) => -x)), minHitP(ch.map(marks))];
+        const key = v.join('|');
+        if (!byKey.has(key)) byKey.set(key, { v, best: Infinity, tris: [] });
+        const cell = byKey.get(key);
+        const s = shapeScore(item.answer, tri, item.type);
+        if (s < cell.best) { cell.best = s; cell.tris = [tri]; } else if (s === cell.best) cell.tris.push(tri);
       }
     }
   }
-  return picks[rng.int(picks.length)];
+  const all = [...byKey.values()];
+  const top = Math.min(...all.map((x) => x.best)) + SHAPE_SLACK;
+  const cells = all.filter((x) => x.best <= top);
+  const w = mixWeights(cells);
+  let u = rng.next(), pick = cells.length - 1;
+  for (let i = 0; i < cells.length; i++) {
+    if (w[i] <= 0) continue;
+    pick = i;
+    if (u < w[i]) break;
+    u -= w[i];
+  }
+  const cell = cells[pick];
+  return cell.tris[rng.int(cell.tris.length)];
 }
 
 export function buildChoices(item, rng, removeCount = 0) {
