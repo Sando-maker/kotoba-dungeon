@@ -4,7 +4,8 @@ import unittest
 from tools.distractors import (
     reading_mutations, reading_distractors, writing_distractors,
     kanji_reading_distractors, yoji_blank, is_well_formed_reading,
-    kanji_display_distractors, strip_okurigana,
+    kanji_display_distractors, strip_okurigana, decoy_mutations, edit_distance,
+    MAX_READING_DISTRACTORS,
 )
 
 SMALL = "ゃゅょっぁぃぅぇぉ"
@@ -138,7 +139,7 @@ class DistractorTest(unittest.TestCase):
         out = reading_distractors("かんぺき", {"かんぺき"}, pool, random.Random(1))
         self.assertEqual(len(out), len(set(out)))
         self.assertNotIn("かんぺき", out)
-        self.assertLessEqual(len(out), 8)
+        self.assertLessEqual(len(out), MAX_READING_DISTRACTORS)
         self.assertGreaterEqual(len(out), 3)
 
     def test_pool_fill_prefers_same_first_kana(self):
@@ -227,6 +228,78 @@ class DistractorTest(unittest.TestCase):
         b = kanji_reading_distractors(k, same, random.Random(1), "on")
         self.assertEqual(a, b)
         self.assertEqual(len(a), 5)
+
+
+class DecoyTest(unittest.TestCase):
+    """Second-order ("decoy-centred") reading distractors: mutations of a decoy B
+    (itself one mutation of the answer) that are two edits from the answer."""
+
+    WORDS = ["ひけつ", "かんぺき", "がっこう", "しゅくだい", "きょうと", "せんせい", "はかせ",
+             "ちょっと", "べんきょう", "いっぱい", "けいざい", "じょうほう"]
+
+    def test_edit_distance(self):
+        self.assertEqual(edit_distance("ひけつ", "ひけつ"), 0)
+        self.assertEqual(edit_distance("ひけつ", "ひげつ"), 1)
+        self.assertEqual(edit_distance("ひけつ", "ひっけつ"), 1)
+        self.assertEqual(edit_distance("ひけつ", "びっけつ"), 2)
+        self.assertEqual(edit_distance("", "あい"), 2)
+
+    def test_decoy_mutations_properties(self):
+        for w in self.WORDS:
+            valid = {w}
+            for b in reading_mutations(w):
+                out = decoy_mutations(w, b, valid)
+                self.assertEqual(len(out), len(set(out)))
+                for m in out:
+                    self.assertNotEqual(m, w)
+                    self.assertNotIn(m, valid)
+                    self.assertTrue(is_well_formed_reading(m), m)
+                    self.assertEqual(violations(m), [], m)
+                    self.assertEqual(edit_distance(m, w), 2, (w, b, m))
+                    self.assertEqual(edit_distance(m, b), 1, (w, b, m))
+                    self.assertLessEqual(abs(len(m) - len(w)), 1, (w, b, m))
+                    self.assertIn(m, reading_mutations(b))
+
+    def test_decoy_mutations_respect_valid_set(self):
+        w, b = "ひけつ", "ひげつ"
+        out = decoy_mutations(w, b, {w})
+        self.assertIn("びげつ", out)
+        banned = {w, "びげつ", "ひげっつ"}
+        self.assertNotIn("びげつ", decoy_mutations(w, b, banned))
+        for m in decoy_mutations(w, b, banned):
+            self.assertNotIn(m, banned)
+
+    def test_reading_distractors_contain_a_decoy_family(self):
+        for w in self.WORDS:
+            valid = {w}
+            out = reading_distractors(w, valid, [], random.Random(3))
+            self.assertLessEqual(len(out), MAX_READING_DISTRACTORS)
+            self.assertEqual(len(out), len(set(out)))
+            self.assertNotIn(w, out)
+            first = [d for d in out if edit_distance(d, w) == 1]
+            second = [d for d in out if edit_distance(d, w) == 2
+                      and d not in reading_mutations(w)]
+            self.assertGreaterEqual(len(second), 2, (w, out))
+            # some first-order decoy is one edit from at least two second-order ones
+            self.assertTrue(any(sum(edit_distance(b, s) == 1 for s in second) >= 2
+                                for b in first), (w, out))
+            for d in out:
+                self.assertTrue(is_well_formed_reading(d), d)
+
+    def test_reading_distractors_second_order_never_valid(self):
+        w = "ひけつ"
+        base = reading_distractors(w, {w}, [], random.Random(5))
+        second = [d for d in base if edit_distance(d, w) == 2]
+        self.assertTrue(second)
+        valid = {w} | set(second)
+        out = reading_distractors(w, valid, [], random.Random(5))
+        self.assertFalse(set(out) & valid)
+
+    def test_reading_distractors_deterministic(self):
+        for w in self.WORDS:
+            a = reading_distractors(w, {w}, ["かかし", "ききて"], random.Random(9))
+            b = reading_distractors(w, {w}, ["かかし", "ききて"], random.Random(9))
+            self.assertEqual(a, b)
 
 
 if __name__ == "__main__":

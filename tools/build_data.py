@@ -2,10 +2,12 @@
 
 CLI: py -m tools.build_data   (reads raw/, writes web/data/)
 
-Item format: {id, type, prompt, answer, distractors[3..8], gloss, hint (writing only)}.
+Item format: {id, type, prompt, answer, distractors[3..8] (reading: up to 10), gloss,
+hint (writing only)}.
 Safety rules (anti-goal #1: a distractor is never actually valid):
 - reading: every reading of the keb across ALL JMdict entries is excluded (plus the
-  KANJIDIC readings when the keb is a single kanji).
+  KANJIDIC readings when the keb is a single kanji). The same set bans first-order
+  mutations, second-order "decoy" mutations and pool words alike.
 - writing: substitutes come from the zone tier's kanji pool, never a variant form or
   accepted alternate spelling (ALT_PAIRS) of the original, and never a string equal
   to a JMdict keb, also after folding variants/alternates (covers homophones).

@@ -9,6 +9,14 @@ generated in a stable order (never set iteration order) before shuffling/samplin
 
 MAX_DISTRACTORS = 8
 MIN_DISTRACTORS = 3
+# Reading items with a decoy family: up to FIRST_ORDER_DECOY first-order mutations (one
+# is the decoy), up to SECOND_ORDER second-order ones and POOL_WITH_DECOY pool words
+# (unrelated readings: mutations mostly add voicing/っ/long vowels, so without them a
+# plain answer would stand out as the plainest choice). Never more than the cap.
+MAX_READING_DISTRACTORS = 10
+FIRST_ORDER_DECOY = 5
+SECOND_ORDER = 3
+POOL_WITH_DECOY = 2
 
 _SMALL_START = set("ゃゅょっぁぃぅぇぉ")
 _VOWELS = set("あいうえお")
@@ -106,14 +114,56 @@ def _dedupe(items):
     return list(dict.fromkeys(items))
 
 
+def edit_distance(a, b):
+    """Levenshtein distance over code points (same as edit distance in question.js)."""
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i]
+        for j, y in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y)))
+        prev = cur
+    return prev[-1]
+
+
+def decoy_mutations(answer, decoy, banned):
+    """Second-order misreadings: one more mutation of `decoy` (itself a mutation of
+    `answer`), kept only if two edits from the answer (a change at another position),
+    within one kana of the answer's length, and not in `banned` (the answer's valid
+    readings). Well-formed by construction (reading_mutations). Stable order.
+
+    With the decoy B and two of these, a choice set {A, B, B+x, B+y} has B, not the
+    answer A, as its edit-distance centroid."""
+    return [m for m in reading_mutations(decoy)
+            if m != answer and m not in banned
+            and abs(len(m) - len(answer)) <= 1 and edit_distance(m, answer) == 2]
+
+
 def reading_distractors(answer, valid, pool, rng):
-    """Mutations first (shuffled), then pool fill: same length +-1 and same first
-    kana, then any same length +-1. Never returns answer or anything in `valid`."""
+    """First-order mutations (shuffled), plus a decoy family when possible, then pool
+    fill: same length +-1 and same first kana, then any same length +-1.
+
+    Decoy family: the first mutation B (in shuffled order) with at least two
+    decoy_mutations is kept together with up to SECOND_ORDER of them and up to
+    FIRST_ORDER_DECOY - 1 other first-order mutations; pool fill then adds
+    POOL_WITH_DECOY words (more if that leaves fewer than MAX_DISTRACTORS). Without a
+    decoy, up to MAX_DISTRACTORS first-order mutations are kept and pool fill tops up
+    to MAX_DISTRACTORS, as before. Never returns answer or anything in `valid`."""
     banned = set(valid) | {answer}
     muts = [m for m in reading_mutations(answer) if m not in banned]
     rng.shuffle(muts)
     out = muts[:MAX_DISTRACTORS]
-    if len(out) < MAX_DISTRACTORS:
+    target = MAX_DISTRACTORS
+    first = set(muts)
+    for b in muts:
+        second = [m for m in decoy_mutations(answer, b, banned) if m not in first]
+        if len(second) >= 2:
+            rng.shuffle(second)
+            others = [m for m in muts if m != b][:FIRST_ORDER_DECOY - 1]
+            out = [b] + others + second[:SECOND_ORDER]
+            target = min(MAX_READING_DISTRACTORS,
+                         max(MAX_DISTRACTORS, len(out) + POOL_WITH_DECOY))
+            break
+    if len(out) < target:
         taken = banned | set(out)
         near = [p for p in _dedupe(pool)
                 if p not in taken and abs(len(p) - len(answer)) <= 1
@@ -122,7 +172,7 @@ def reading_distractors(answer, valid, pool, rng):
         rest = [p for p in near if p[:1] != answer[:1]]
         rng.shuffle(same_first)
         rng.shuffle(rest)
-        out += (same_first + rest)[:MAX_DISTRACTORS - len(out)]
+        out += (same_first + rest)[:target - len(out)]
     return out if len(out) >= MIN_DISTRACTORS else []
 
 

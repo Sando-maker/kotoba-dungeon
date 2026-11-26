@@ -10,7 +10,7 @@ from tools.build_data import (
     ALT_PAIRS, _select, build, build_items, kanji_banned_readings, lexicon, okurigana_index,
     variant_groups,
 )
-from tools.distractors import strip_okurigana
+from tools.distractors import MAX_READING_DISTRACTORS, strip_okurigana
 from tools.audit_data import audit
 
 FIX = Path(__file__).parent / "fixtures"
@@ -287,7 +287,8 @@ class BuildItemsTest(unittest.TestCase):
             self.assertEqual(len(ids), len(set(ids)), zone)
             for it in items:
                 d = it["distractors"]
-                self.assertTrue(3 <= len(d) <= 8, it)
+                cap = MAX_READING_DISTRACTORS if it["type"] == "reading" else 8
+                self.assertTrue(3 <= len(d) <= cap, it)
                 self.assertEqual(len(d), len(set(d)))
                 self.assertNotIn(it["answer"], d)
                 self.assertEqual("hint" in it, it["type"] == "writing", it)
