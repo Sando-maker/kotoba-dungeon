@@ -20,6 +20,9 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(hi["grade"], 1)
         self.assertEqual(hi["on"], ["にち", "じつ"])
         self.assertEqual(hi["kun"], ["ひ", "び", "ひる", "あかり"])  # cleaned, deduped
+        # parallel display form keeps the okurigana boundary
+        self.assertEqual(hi["kun_display"], ["ひ", "び", "ひ（る）", "あ（かり）"])
+        self.assertEqual(heki["kun_display"], ["たま"])
         self.assertEqual(hi["meanings"], ["day", "sun"])
         self.assertEqual(hi["jis_row"], 38)
         self.assertIsNone(k["鬱"]["jis_row"])  # no jis208 codepoint

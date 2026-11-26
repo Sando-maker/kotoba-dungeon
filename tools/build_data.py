@@ -6,10 +6,14 @@ Item format: {id, type, prompt, answer, distractors[3..8], gloss, hint (writing 
 Safety rules (anti-goal #1: a distractor is never actually valid):
 - reading: every reading of the keb across ALL JMdict entries is excluded (plus the
   KANJIDIC readings when the keb is a single kanji).
-- writing: substitutes come from the zone tier's kanji pool, never a variant form of
-  the original, and never a string that is a JMdict keb (covers homophones).
-- kanji_on/kanji_kun: every on and kun reading of the kanji is excluded.
-- yoji: a substitution that forms any JMdict keb is excluded.
+- writing: substitutes come from the zone tier's kanji pool, never a variant form or
+  accepted alternate spelling (ALT_PAIRS) of the original, and never a string equal
+  to a JMdict keb, also after folding variants/alternates (covers homophones).
+- kanji_on/kanji_kun: banned = on+kun of the kanji and of every kanji in its
+  variant/alternate group, plus the JMdict readings of those lone kanji. Only
+  hiragana readings are used (no '-のう', 'ー', katakana unit names); kun readings
+  are shown with okurigana in full-width parentheses (の（む）), compared stripped.
+- yoji: same substitution rules as writing.
 """
 import json
 import random
@@ -18,7 +22,7 @@ import sys
 from pathlib import Path
 
 from tools.distractors import (
-    kanji_reading_distractors, reading_distractors, writing_distractors, yoji_blank,
+    kanji_display_distractors, reading_distractors, writing_distractors, yoji_blank,
 )
 from tools.kana import zone0_items
 from tools.sources import parse_jlpt_csv, parse_jmdict, parse_kanjidic, valid_readings
@@ -30,6 +34,21 @@ KANJI_SHARE = 0.4  # max share of kanji_on + kanji_kun items in a zone
 YOJI_SHARE = 0.15  # share of the cap reserved for yoji items
 PRI_TAGS = {"ichi1", "news1"} | {f"nf{i:02d}" for i in range(1, 25)}
 POOL_SAMPLE = 30
+
+# Accepted alternate spellings that are not KANJIDIC variants: pairs from the 1956
+# 「同音の漢字による書きかえ」 list (e.g. 坐→座 跨坐式/跨座式, 闇→暗 如法闇夜/如法暗夜,
+# 煉→練/錬, 註→注, 廻→回, 歎→嘆, 蹟→跡, 叡→英, 稀→希, 綜→総, 輯/蒐→集) plus 叡/睿.
+# Each pair is treated like a variant pair: never a substitute for the other, and
+# folded together when checking whether a substitution spells a real word.
+ALT_PAIRS = [
+    "座坐", "暗闇", "錬煉", "練煉", "注註", "回廻", "嘆歎", "跡蹟", "英叡", "叡睿",
+    "希稀", "総綜", "集輯", "集蒐", "知智", "編篇", "散撒", "包繃", "包庖", "漏洩",
+    "溶熔", "溶鎔", "反叛", "世輿", "賛讃", "選銓", "先尖", "殿澱", "用傭", "略掠",
+    "欲慾", "枯涸", "留溜", "広弘", "放抛", "喫吃", "発醗", "途杜", "連聯", "鉱礦",
+    "没歿", "両輛", "台颱", "決蹶", "選撰", "差叉", "害碍", "御禦", "格恰", "影翳",
+    "唱誦", "憶臆", "屈窟", "欠歇", "退頽", "丁牒", "模摸", "幸倖", "湾彎", "縦竪",
+    "郭廓", "激戟", "高昂", "高亢", "回恢", "係繋", "了諒", "食蝕",
+]
 
 _KANJI_RE = re.compile("[㐀-䶿一-鿿豈-﫿\U00020000-\U0002fa1f]")
 
@@ -68,9 +87,10 @@ def tier_maps(kanji):
     return maps
 
 
-def variant_groups(kanji):
-    """kanji -> set of all kanji linked to it by variant references (either direction,
-    transitively). Over-linking only removes substitutes, which is the safe side."""
+def variant_groups(kanji, extra_pairs=()):
+    """kanji -> set of all kanji linked to it by variant references or `extra_pairs`
+    (either direction, transitively). Over-linking only removes substitutes, which
+    is the safe side."""
     parent = {}
 
     def find(x):
@@ -80,11 +100,12 @@ def variant_groups(kanji):
             x = parent[x]
         return x
 
-    for lit in sorted(kanji):
-        for v in kanji[lit].get("variants", ()):
-            a, b = find(lit), find(v)
-            if a != b:
-                parent[max(a, b)] = min(a, b)
+    links = [(lit, v) for lit in sorted(kanji) for v in kanji[lit].get("variants", ())]
+    links += [(p[0], p[1]) for p in extra_pairs]
+    for x, y in links:
+        a, b = find(x), find(y)
+        if a != b:
+            parent[max(a, b)] = min(a, b)
     groups = {}
     for x in list(parent):
         groups.setdefault(find(x), set()).add(x)
@@ -102,13 +123,49 @@ def lexicon(entries):
     return readings_by_keb, kebs_by_reading, set(readings_by_keb)
 
 
-def reading_valid_set(keb, readings_by_keb, kanji):
+class _KebSet:
+    """`w in kebs` is true if w is a JMdict keb, or equals one after folding every
+    kanji to its variant/alternate group representative (跨坐式 ~ 跨座式)."""
+
+    def __init__(self, kebs, groups):
+        self.kebs = kebs
+        self.rep = {x: min(g | {x}) for x, g in groups.items()}
+        self.folded = {self.fold(k) for k in kebs}
+
+    def fold(self, w):
+        return "".join(self.rep.get(c, c) for c in w)
+
+    def __contains__(self, w):
+        return w in self.kebs or self.fold(w) in self.folded
+
+
+def kanji_banned_readings(lit, kanji, groups, readings_by_keb):
+    """Readings valid for the lone kanji `lit`: KANJIDIC on+kun of it and of its
+    variant/alternate group, plus the JMdict readings of those kanji as kebs."""
+    banned = set()
+    for x in {lit} | set(groups.get(lit, ())):
+        if x in kanji:
+            banned |= set(kanji[x]["on"]) | set(kanji[x]["kun"])
+        banned |= set(readings_by_keb.get(x, ()))
+    return banned
+
+
+def reading_valid_set(keb, readings_by_keb, kanji, groups=None):
     """Readings never offered as wrong answers for `keb`: every JMdict reading of it
-    and, for a lone kanji, every KANJIDIC on/kun reading too."""
+    and, for a lone kanji, everything kanji_banned_readings bans."""
     valid = set(readings_by_keb.get(keb, ()))
     if len(keb) == 1 and keb in kanji:
-        valid |= set(kanji[keb]["on"]) | set(kanji[keb]["kun"])
+        valid |= kanji_banned_readings(keb, kanji, groups or {}, readings_by_keb)
     return valid
+
+
+def usable_kanji_readings(k, kind):
+    """Display forms of k's readings of `kind` that may be shown: hiragana only
+    (drops '-のう', 'だーす', katakana unit names). Kun keep okurigana as の（む）."""
+    if kind == "on":
+        return [r for r in k["on"] if is_hiragana(r)]
+    disp = k.get("kun_display") or k["kun"]
+    return [d for s, d in zip(k["kun"], disp) if is_hiragana(s)]
 
 
 def _first_valid_reading(entry, keb):
@@ -164,9 +221,9 @@ def _word_candidates(entries, jlpt, kanji):
         yield zone, pri, "writing", e, keb, reading
 
 
-def _select(cands, rng, cap):
+def _select(cands, rng, cap, kanji_share=KANJI_SHARE):
     """cands: [(pri, item)]. Pri first, rest in seeded-shuffle order; kanji items
-    capped at KANJI_SHARE of the zone; up to YOJI_SHARE of the cap is reserved for
+    capped at kanji_share of the zone; up to YOJI_SHARE of the cap is reserved for
     yoji so pri-tagged words cannot crowd them out (more yoji may still compete
     for the remaining slots)."""
     cands = list(cands)
@@ -176,8 +233,9 @@ def _select(cands, rng, cap):
              else "o" for _, it in cands]
     n_kanji, n_yoji = kinds.count("k"), kinds.count("y")
     n_rest = len(cands) - n_kanji  # yoji + other
-    k_take = min(n_kanji, int(KANJI_SHARE * cap),
-                 int(min(n_rest, cap) * KANJI_SHARE / (1 - KANJI_SHARE)))
+    k_take = min(n_kanji, int(kanji_share * cap),
+                 int(min(n_rest, cap) * kanji_share / (1 - kanji_share))
+                 if kanji_share < 1 else n_kanji)
     y_res = min(n_yoji, int(YOJI_SHARE * cap), cap - k_take)
     o_take = min(n_rest - y_res, cap - k_take - y_res)  # yoji beyond the reserve count here
     out, kc, yc, oc = [], 0, 0, 0
@@ -195,12 +253,13 @@ def _select(cands, rng, cap):
     return out
 
 
-def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP):
+def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP, kanji_share=KANJI_SHARE):
     """Return {zone: [item]} for zones 0..7."""
     rng = random.Random(seed)
     maps = tier_maps(kanji)
-    variants = variant_groups(kanji)
+    variants = variant_groups(kanji, ALT_PAIRS)
     readings_by_keb, kebs_by_reading, all_kebs = lexicon(entries)
+    real_words = _KebSet(all_kebs, variants)
 
     word_cands = list(_word_candidates(entries, jlpt, kanji))
     pools = {}
@@ -215,13 +274,14 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP):
         gloss = _gloss(e["glosses"])
         seq = e["seq"]
         if kind == "reading":
-            d = reading_distractors(reading, reading_valid_set(keb, readings_by_keb, kanji),
+            d = reading_distractors(reading,
+                                    reading_valid_set(keb, readings_by_keb, kanji, variants),
                                     pools[zone].sample(reading, rng), rng)
             item = {"id": f"w:{seq}:{keb}:r", "type": "reading", "prompt": keb,
                     "answer": reading, "distractors": d, "gloss": gloss}
         elif kind == "writing":
             homophones = kebs_by_reading.get(reading, set())
-            d = writing_distractors(keb, reading, kby, all_kebs, rng, oby, variants)
+            d = writing_distractors(keb, reading, kby, real_words, rng, oby, variants)
             d = [x for x in d if x not in homophones]
             item = {"id": f"w:{seq}:{keb}:w", "type": "writing", "prompt": reading,
                     "answer": keb, "distractors": d, "gloss": gloss,
@@ -229,8 +289,8 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP):
             if not item["hint"]:
                 continue
         else:
-            # all_kebs is a superset of the yoji kebs: no substitution may form any real word
-            r = yoji_blank(keb, kby, all_kebs, rng, oby, variants)
+            # all JMdict kebs (superset of the yoji), folded: no substitution may spell a real word
+            r = yoji_blank(keb, kby, real_words, rng, oby, variants)
             if r is None:
                 continue
             prompt, answer, d = r
@@ -245,15 +305,19 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP):
         if zone not in (6, 7):
             continue
         same_radical = maps[tier_of(zone)][2].get(k["radical"], [])
+        banned = kanji_banned_readings(lit, kanji, variants, readings_by_keb)
         for kind in ("on", "kun"):
-            if not k[kind]:
+            usable = usable_kanji_readings(k, kind)
+            if not usable:
                 continue
-            d = kanji_reading_distractors(k, same_radical, rng, kind)
+            pool = [r for other in same_radical if other["literal"] != lit
+                    for r in usable_kanji_readings(other, kind)]
+            d = kanji_display_distractors(pool, banned, rng)
             if len(d) < 3:
                 continue
             cands[zone].append((False, {
                 "id": f"k:{lit}:{kind}", "type": f"kanji_{kind}", "prompt": lit,
-                "answer": k[kind][0], "distractors": d, "gloss": _gloss(k["meanings"])}))
+                "answer": usable[0], "distractors": d, "gloss": _gloss(k["meanings"])}))
 
     zones = {0: zone0_items(rng)[:cap]}
     for z in range(1, 8):
@@ -262,7 +326,7 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP):
             if it["id"] not in seen:
                 seen.add(it["id"])
                 uniq.append((pri, it))
-        zones[z] = _select(uniq, rng, cap)
+        zones[z] = _select(uniq, rng, cap, kanji_share)
     return zones
 
 

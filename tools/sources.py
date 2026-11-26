@@ -24,7 +24,11 @@ _VARIANT_TYPES = {"jis208", "jis212", "jis213", "ucs"}
 
 
 def parse_kanjidic(path):
-    """Return {literal: {literal, grade, jis_row, radical, on, kun, meanings, variants}}.
+    """Return {literal: {literal, grade, jis_row, radical, on, kun, kun_display,
+    meanings, variants}}.
+
+    `kun` is stripped of '.'/'-' (ひ.る -> ひる); `kun_display` is parallel to it and
+    keeps the okurigana boundary as full-width parentheses (ひ（る）).
 
     `variants` lists the literals named by <misc><variant> (jis208/jis212/jis213/ucs),
     resolved through the codepoints of characters in the same file; unresolvable
@@ -49,16 +53,19 @@ def parse_kanjidic(path):
             for rv in elem.findall("radical/rad_value"):
                 if rv.get("rad_type") == "classical":
                     radical = int(rv.text)
-            on, kun, meanings = [], [], []
+            on, kun, kun_display, meanings = [], [], [], []
             for r in elem.findall("reading_meaning/rmgroup/reading"):
                 if r.get("r_type") == "ja_on":
                     v = _kata_to_hira(r.text)
                     if v not in on:
                         on.append(v)
                 elif r.get("r_type") == "ja_kun":
-                    v = r.text.replace(".", "").replace("-", "")
+                    raw = r.text.replace("-", "")
+                    v = raw.replace(".", "")
                     if v and v not in kun:
                         kun.append(v)
+                        stem, dot, okuri = raw.partition(".")
+                        kun_display.append(f"{stem}（{okuri}）" if dot else raw)
             for m in elem.findall("reading_meaning/rmgroup/meaning"):
                 if m.get("m_lang") is None:
                     meanings.append(m.text)
@@ -74,6 +81,7 @@ def parse_kanjidic(path):
                 "radical": radical,
                 "on": on,
                 "kun": kun,
+                "kun_display": kun_display,
                 "meanings": meanings,
                 "variants": [],
             }

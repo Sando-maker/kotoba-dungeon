@@ -4,6 +4,7 @@ import unittest
 from tools.distractors import (
     reading_mutations, reading_distractors, writing_distractors,
     kanji_reading_distractors, yoji_blank, is_well_formed_reading,
+    kanji_display_distractors, strip_okurigana,
 )
 
 SMALL = "ゃゅょっぁぃぅぇぉ"
@@ -86,6 +87,23 @@ class WellFormedTsuTest(unittest.TestCase):
                 self.assertNotIn("ーっ", m)
                 self.assertNotIn("うっ", m[1:])
                 self.assertNotIn("いっ", m[1:])
+
+
+class KanjiDisplayTest(unittest.TestCase):
+    def test_strip(self):
+        self.assertEqual(strip_okurigana("の（む）"), "のむ")
+        self.assertEqual(strip_okurigana("たま"), "たま")
+
+    def test_display_distractors_dedupe_and_ban_by_stripped_form(self):
+        cands = ["の（む）", "のむ", "か（む）", "かむ", "た（べる）", "あじ", "あじ", "くち"]
+        for seed in range(10):
+            out = kanji_display_distractors(cands, {"くち"}, random.Random(seed))
+            stripped = [strip_okurigana(x) for x in out]
+            self.assertEqual(len(stripped), len(set(stripped)))
+            self.assertEqual(set(stripped), {"のむ", "かむ", "たべる", "あじ"})
+            self.assertIn("の（む）", out)   # first display form wins
+            self.assertNotIn("くち", out)
+        self.assertEqual(kanji_display_distractors(["あ", "い"], set(), random.Random(1)), [])
 
 
 class VariantTest(unittest.TestCase):

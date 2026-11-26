@@ -4,17 +4,21 @@ import unittest
 from pathlib import Path
 
 import random
+import re
 
 from tools.build_data import _select, build, build_items
+from tools.distractors import strip_okurigana
 from tools.audit_data import audit
 
 FIX = Path(__file__).parent / "fixtures"
 
 
-def K(literal, grade, row, radical, on, kun=(), meanings=("m",), variants=()):
+def K(literal, grade, row, radical, on, kun=(), meanings=("m",), variants=(),
+      kun_display=None):
     return {"literal": literal, "grade": grade, "jis_row": row, "radical": radical,
             "on": list(on), "kun": list(kun), "meanings": list(meanings),
-            "variants": list(variants)}
+            "variants": list(variants),
+            "kun_display": list(kun_display if kun_display is not None else kun)}
 
 
 def E(seq, kebs, rebs, glosses=("g",), misc=(), pri=()):
@@ -67,6 +71,42 @@ KANJI = {k["literal"]: k for k in [
     K("明", 2, 44, 72, ["めい"]),
     K("名", 1, 44, 30, ["めい"]),
     K("鳴", 2, 44, 196, ["めい"]),
+    # variant reading leak: 乘 (old form) must not offer しょう (reading of 乗)
+    K("乘", None, 48, 4, ["じょう"], ["のる"], variants=["乗"]),
+    K("乗", 3, 30, 4, ["じょう", "しょう"], ["のる"]),
+    K("乏", 8, 43, 4, ["ぼう"], ["とぼしい"]),
+    K("久", 5, 21, 4, ["きゅう", "く"], ["ひさしい"]),
+    K("乎", None, 54, 4, ["こ"], ["か"]),
+    K("之", None, 39, 4, ["し"], ["これ"]),
+    # JMdict single-kanji reading leak (糟 = かす) + katakana / malformed readings
+    K("糟", None, 33, 119, ["そう"], ["ぬか"]),
+    K("粕", None, 39, 119, ["はく"], ["かす"]),
+    K("粉", 4, 42, 119, ["ふん"], ["こ", "こな"]),
+    K("粒", 8, 46, 119, ["りゅう"], ["つぶ"]),
+    K("米", 2, 42, 119, ["べい", "まい"], ["こめ"]),
+    K("粍", None, 66, 119, [], ["ミリメートル"]),
+    K("糎", None, 66, 119, ["-のう"], ["センチメートル"]),
+    # okurigana display
+    K("呑", None, 38, 30, ["どん"], ["のむ"], kun_display=["の（む）"]),
+    K("吹", 8, 31, 30, ["すい"], ["ふく"], kun_display=["ふ（く）"]),
+    K("呼", 6, 24, 30, ["こ"], ["よぶ"], kun_display=["よ（ぶ）"]),
+    K("味", 3, 44, 30, ["み"], ["あじ", "あじわう"], kun_display=["あじ", "あじ（わう）"]),
+    # alternate spellings (書きかえ): 座/坐, 暗/闇
+    K("跨", None, 24, 157, ["こ"], ["またがる"]),
+    K("股", 8, 24, 130, ["こ"]),
+    K("虎", 8, 24, 141, ["こ"]),
+    K("誇", 8, 24, 149, ["こ"]),
+    K("座", 6, 26, 53, ["ざ"]),
+    K("坐", None, 26, 32, ["ざ"]),
+    K("挫", 8, 26, 64, ["ざ"]),
+    K("式", 3, 28, 56, ["しき"]),
+    K("色", 2, 31, 139, ["しき", "しょく"]),
+    K("識", 5, 28, 149, ["しき"]),
+    K("織", 5, 31, 120, ["しき", "しょく"]),
+    K("如", None, 39, 38, ["じょ", "にょ"]),
+    K("法", 4, 43, 85, ["ほう"]),
+    K("夜", 2, 44, 36, ["や"]),
+    K("闇", None, 17, 169, ["あん"], ["やみ"]),
 ]}
 
 ENTRIES = [
@@ -85,6 +125,10 @@ ENTRIES = [
     E(14, ["碧国"], ["へきこく"], ["blue country"]),
     E(15, ["国"], ["くに"]),
     E(16, ["線"], ["せん"]),
+    E(20, ["糟"], ["かす"]),
+    E(21, ["跨座式"], ["こざしき"], ["straddle-beam type"]),
+    E(22, ["如法暗夜"], ["にょほうあんや"], ["pitch darkness"], misc=["yoji"]),
+    E(23, ["癖國"], ["へきこく"]),
 ]
 JLPT = {1: 5, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5, 9: 5, 10: 5, 15: 5, 16: 5}
 
@@ -96,7 +140,7 @@ def by_id(zones):
 class BuildItemsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.zones = build_items(KANJI, ENTRIES, JLPT, seed=7)
+        cls.zones = build_items(KANJI, ENTRIES, JLPT, seed=7, kanji_share=1.0)
         cls.ids = by_id(cls.zones)
 
     def test_union_valid_readings(self):
@@ -159,6 +203,51 @@ class BuildItemsTest(unittest.TestCase):
             if zone < 6:
                 self.assertFalse(any(i["type"].startswith("kanji_") for i in items))
 
+    def test_kanji_ban_includes_variant_readings(self):
+        z, it = self.ids["k:乘:on"]
+        self.assertEqual(it["answer"], "じょう")
+        self.assertNotIn("しょう", it["distractors"])
+
+    def test_kanji_ban_includes_jmdict_single_kanji_readings(self):
+        z, it = self.ids["k:糟:kun"]
+        self.assertEqual(it["answer"], "ぬか")
+        self.assertNotIn("かす", it["distractors"])
+
+    def test_kanji_readings_hiragana_only(self):
+        self.assertNotIn("k:粍:kun", self.ids)   # only a katakana kun
+        self.assertNotIn("k:粍:on", self.ids)
+        self.assertNotIn("k:糎:on", self.ids)    # only a "-のう" on
+        disp = re.compile("^[ぁ-ゖ]+(（[ぁ-ゖ]+）)?$")
+        for zone, items in self.zones.items():
+            for it in items:
+                if it["type"].startswith("kanji_"):
+                    for x in [it["answer"]] + it["distractors"]:
+                        self.assertRegex(x, disp, it["id"])
+
+    def test_kun_okurigana_display(self):
+        z, it = self.ids["k:呑:kun"]
+        self.assertEqual(it["answer"], "の（む）")
+        self.assertIn("ふ（く）", it["distractors"])
+        stripped = [strip_okurigana(x) for x in it["distractors"]]
+        self.assertEqual(len(stripped), len(set(stripped)))
+        self.assertNotIn("のむ", stripped)
+
+    def test_alternate_spelling_never_substituted(self):
+        z, it = self.ids["w:21:跨座式:w"]
+        self.assertNotIn("跨坐式", it["distractors"])
+        self.assertGreaterEqual(len(it["distractors"]), 3)
+        z, it = self.ids["y:22:如法暗夜"]
+        self.assertEqual(it["answer"], "暗")
+        self.assertNotIn("闇", it["distractors"])
+        for seed in range(5):
+            zs = build_items(KANJI, ENTRIES, JLPT, seed=seed)
+            y = [i for i in zs[6] if i["id"] == "y:22:如法暗夜"][0]
+            self.assertNotIn("闇", y["distractors"])
+
+    def test_substitution_equal_to_keb_modulo_variants_excluded(self):
+        z, it = self.ids["w:7:璧国:w"]
+        self.assertNotIn("癖国", it["distractors"])  # 癖國 is a real keb
+
     def test_yoji_item(self):
         z, it = self.ids["y:11:安心立命"]
         self.assertEqual(z, 6)
@@ -186,6 +275,34 @@ class BuildItemsTest(unittest.TestCase):
     def test_audit_catches_leak(self):
         bad = {1: [{"id": "w:1:先:r", "type": "reading", "prompt": "先", "answer": "さき",
                     "distractors": ["さっき", "ざき", "さぎ"], "gloss": "g"}]}
+        self.assertEqual(len(audit(bad, KANJI, ENTRIES)), 1)
+
+    def _kanji_bad(self, id_, kind, prompt, answer, d):
+        return {7: [{"id": id_, "type": kind, "prompt": prompt, "answer": answer,
+                     "distractors": d, "gloss": "g"}]}
+
+    def test_audit_catches_kanji_variant_reading_leak(self):
+        v = audit(self._kanji_bad("k:乘:on", "kanji_on", "乘", "じょう",
+                                  ["しょう", "きゅう", "ぼう"]), KANJI, ENTRIES)
+        self.assertEqual(len(v), 1, v)
+
+    def test_audit_catches_kanji_jmdict_reading_leak(self):
+        v = audit(self._kanji_bad("k:糟:kun", "kanji_kun", "糟", "ぬか",
+                                  ["か（す）", "こな", "つぶ"]), KANJI, ENTRIES)
+        self.assertEqual(len(v), 1, v)
+
+    def test_audit_catches_kanji_format_and_wrong_answer(self):
+        v = audit(self._kanji_bad("k:糟:kun", "kanji_kun", "糟", "ぬか",
+                                  ["センチメートル", "こな", "つぶ"]), KANJI, ENTRIES)
+        self.assertEqual(len(v), 1, v)
+        v = audit(self._kanji_bad("k:糟:kun", "kanji_kun", "糟", "こめ",
+                                  ["こな", "つぶ", "とぼしい"]), KANJI, ENTRIES)
+        self.assertEqual(len(v), 1, v)
+
+    def test_audit_catches_alternate_spelling(self):
+        bad = {6: [{"id": "w:21:跨座式:w", "type": "writing", "prompt": "こざしき",
+                    "answer": "跨座式", "distractors": ["跨坐式", "跨挫式", "誇座式"],
+                    "gloss": "g", "hint": "h"}]}
         self.assertEqual(len(audit(bad, KANJI, ENTRIES)), 1)
 
     def test_cap_prefers_pri(self):
@@ -216,7 +333,7 @@ class BuildItemsTest(unittest.TestCase):
         self.assertEqual(types.count("reading"), 9)
 
     def test_deterministic(self):
-        self.assertEqual(build_items(KANJI, ENTRIES, JLPT, seed=7), self.zones)
+        self.assertEqual(build_items(KANJI, ENTRIES, JLPT, seed=7, kanji_share=1.0), self.zones)
 
 
 class BuildFixturesTest(unittest.TestCase):

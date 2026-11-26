@@ -2,27 +2,84 @@
 
 CLI: py -X utf8 -m tools.audit_data   (re-parses raw/, checks web/data/zone*.json)
 Exit code 1 if any violation is found.
+
+Deliberately independent of the build's exclusion helpers: every "valid" set is
+recomputed here from the parsed sources. Only the ALT_PAIRS data table is shared.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
-from tools.build_data import lexicon, load_raw, reading_valid_set, variant_groups
+from tools.build_data import ALT_PAIRS, load_raw
 from tools.kana import HIRAGANA, KATAKANA
+from tools.sources import valid_readings
+
+_HIRA = "[ぁ-ゖ]+"
+_KANJI_DISPLAY = re.compile(f"^{_HIRA}(（{_HIRA}）)?$")
 
 
-def _differs_by_variant(a, b, variants):
-    if len(a) != len(b):
-        return False
-    diff = [(x, y) for x, y in zip(a, b) if x != y]
-    return len(diff) == 1 and diff[0][1] in variants.get(diff[0][0], ())
+def _strip(s):
+    return s.replace("（", "").replace("）", "")
+
+
+def _equivalence(kanji):
+    """kanji -> every kanji reachable through variant links or ALT_PAIRS (BFS)."""
+    adj = {}
+    for lit, k in kanji.items():
+        for v in k.get("variants", ()):
+            adj.setdefault(lit, set()).add(v)
+            adj.setdefault(v, set()).add(lit)
+    for a, b in ALT_PAIRS:
+        adj.setdefault(a, set()).add(b)
+        adj.setdefault(b, set()).add(a)
+    eq = {}
+    for start in adj:
+        if start in eq:
+            continue
+        seen, todo = {start}, [start]
+        while todo:
+            for n in adj.get(todo.pop(), ()):
+                if n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        for x in seen:
+            eq[x] = seen
+    return eq
 
 
 def audit(zones, kanji, entries):
     """Return a list of violation strings (empty = clean)."""
-    readings_by_keb, kebs_by_reading, all_kebs = lexicon(entries)
+    readings_by_keb, kebs_by_reading = {}, {}
+    for e in entries:
+        for keb in e["kebs"]:
+            for r in valid_readings(e, keb):
+                readings_by_keb.setdefault(keb, set()).add(r)
+                kebs_by_reading.setdefault(r, set()).add(keb)
+    all_kebs = set(readings_by_keb)
     all_yoji = {k for e in entries if "yoji" in e["misc"] for k in e["kebs"]}
-    variants = variant_groups(kanji)
+    eq = _equivalence(kanji)
+    canon = {x: min(group) for x, group in eq.items()}
+
+    def fold(w):
+        return "".join(canon.get(c, c) for c in w)
+
+    folded_kebs = {fold(k) for k in all_kebs}
+
+    def lone_kanji_valid(lit):
+        valid = set()
+        for x in eq.get(lit, {lit}) | {lit}:
+            if x in kanji:
+                valid |= set(kanji[x]["on"]) | set(kanji[x]["kun"])
+            valid |= readings_by_keb.get(x, set())
+        return valid
+
+    def is_real_word(w):
+        return w in all_kebs or fold(w) in folded_kebs
+
+    def same_class(a, b):
+        return a == b or b in eq.get(a, ())
+
     kana_romaji = {**HIRAGANA, **KATAKANA}
     out = []
     for z, items in sorted(zones.items()):
@@ -41,24 +98,41 @@ def audit(zones, kanji, entries):
                 out.append(f"{where}: answer among distractors")
             t = it["type"]
             if t == "reading":
-                valid = reading_valid_set(it["prompt"], readings_by_keb, kanji)
-                bad = [x for x in d if x in valid]
-                if it["answer"] not in readings_by_keb.get(it["prompt"], ()):
+                valid = set(readings_by_keb.get(it["prompt"], ()))
+                if it["answer"] not in valid:
                     out.append(f"{where}: answer is not a valid reading of the prompt")
+                if len(it["prompt"]) == 1:
+                    valid |= lone_kanji_valid(it["prompt"])
+                bad = [x for x in d if x in valid]
             elif t == "writing":
-                bad = [x for x in d if x in kebs_by_reading.get(it["prompt"], ())
-                       or x in all_kebs or _differs_by_variant(it["answer"], x, variants)]
-                if it["prompt"] not in readings_by_keb.get(it["answer"], ()):
+                ans = it["answer"]
+                bad = [x for x in d
+                       if x in kebs_by_reading.get(it["prompt"], ()) or is_real_word(x)
+                       or (len(x) == len(ans) and all(same_class(a, b) for a, b in zip(ans, x)))]
+                if it["prompt"] not in readings_by_keb.get(ans, ()):
                     out.append(f"{where}: answer is not a valid writing of the prompt")
                 if not it.get("hint"):
                     out.append(f"{where}: writing without hint")
             elif t in ("kanji_on", "kanji_kun"):
-                k = kanji[it["prompt"]]
-                bad = [x for x in d if x in k["on"] or x in k["kun"]]
+                lit = it["prompt"]
+                k = kanji.get(lit)
+                kind = t[len("kanji_"):]
+                shown = [it["answer"]] + d
+                malformed = [x for x in shown if not _KANJI_DISPLAY.match(x)
+                             or (kind == "on" and "（" in x)]
+                if malformed:
+                    out.append(f"{where}: non-hiragana / malformed readings {malformed}")
+                if k is None or _strip(it["answer"]) not in k[kind]:
+                    out.append(f"{where}: answer is not a {kind} reading of {lit}")
+                stripped = [_strip(x) for x in d]
+                if len(set(stripped)) != len(stripped):
+                    out.append(f"{where}: distractors equal after stripping okurigana {d}")
+                valid = lone_kanji_valid(lit)
+                bad = [x for x in d if _strip(x) in valid]
             elif t == "yoji":
                 bad = [x for x in d if it["prompt"].replace("○", x) in all_yoji
-                       or it["prompt"].replace("○", x) in all_kebs
-                       or x in variants.get(it["answer"], ())]
+                       or is_real_word(it["prompt"].replace("○", x))
+                       or same_class(it["answer"], x)]
             elif t == "kana":
                 ans = it["answer"]
                 if ans in kana_romaji:  # kana answer: no distractor with the same romaji

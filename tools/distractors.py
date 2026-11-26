@@ -209,3 +209,26 @@ def yoji_blank(keb, kanji_by_on, all_yoji, rng, on_by_kanji=None, variants=None)
     subs = list(subs)
     rng.shuffle(subs)
     return keb[:i] + "○" + keb[i + 1:], keb[i], subs[:MAX_DISTRACTORS]
+
+
+def strip_okurigana(display):
+    """'の（む）' -> 'のむ': the form used for every equality/exclusion check."""
+    return display.replace("（", "").replace("）", "")
+
+
+def kanji_display_distractors(cands, banned, rng):
+    """Wrong kanji readings from display-form candidates (e.g. 'の（む）').
+
+    `banned` holds stripped forms. A candidate is dropped if its stripped form is
+    banned or already taken (dedupe by display AND stripped form; the first
+    display form in `cands` order wins). [] if fewer than 3 remain."""
+    taken, out = set(banned), []
+    for c in cands:
+        s = strip_okurigana(c)
+        if s in taken or c in out:
+            continue
+        taken.add(s)
+        out.append(c)
+    rng.shuffle(out)
+    out = out[:MAX_DISTRACTORS]
+    return out if len(out) >= MIN_DISTRACTORS else []
