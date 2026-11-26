@@ -46,6 +46,9 @@ py -X utf8 -m tools.audit_data
   ```
 
 - 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
+  - 스프라이트 갤러리: `?debug=sprites` (`&scale=1~8` 확대 배율, `&only=이름,이름` 일부만 표시).
+  - 전투 효과 재생: `?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|revive|boss>` (`&freeze=<ms>` 시작 후 해당 시점에 멈춤, `&motion=reduce` 동작 줄이기 강제).
+  - 결과 화면: `?debug=result` (`&status=cleared`면 클리어 화면, 기본은 사망 화면).
 
 ## 라이선스
 

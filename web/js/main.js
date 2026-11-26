@@ -213,7 +213,7 @@ function onAnswer(idx) {
     feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
   };
   render();
-  playAnswerFx(r.result, r.battle.combo, run.level > run0.level);
+  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level);
   if (autoMs !== null) {
     if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
     else later(advance, autoMs);
@@ -222,12 +222,12 @@ function onAnswer(idx) {
 
 // Effects are visual only and finish inside the auto-advance window (0.8 s, 1.1 s on a kill).
 const arena = () => root.querySelector('.arena');
-function playAnswerFx(res, combo, levelUp) {
+function playAnswerFx(res, combo, levelUp, level) {
   const stage = arena();
   if (!stage) return;
   if (res.correct) fx.playCorrect(stage, { damage: res.damageDealt, combo, killed: res.killed });
   else fx.playWrong(stage, { damage: res.damageTaken, dealt: res.damageDealt, killed: res.killed });
-  if (levelUp) fx.playLevelUp(stage);
+  if (levelUp) fx.playLevelUp(stage, level);
   if (res.revived) fx.playRevive(stage);
 }
 

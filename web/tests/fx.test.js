@@ -105,6 +105,14 @@ test('fx: kill scatters pixel particles; wrong shakes the arena', () => {
   });
 });
 
+test('fx: level-up text shows the new level', () => {
+  withFx(false, (stage) => {
+    fx.playLevelUp(stage, 7);
+    const t = stage.querySelector('.fx-lvl');
+    assert(t && t.textContent.includes('Lv 7'), 'Lv 7 shown');
+  });
+});
+
 test('fx: cancelAll removes nodes, classes and timers immediately', () => {
   withFx(false, (stage, clock) => {
     fx.playCorrect(stage, { damage: 40, combo: 10, killed: true });

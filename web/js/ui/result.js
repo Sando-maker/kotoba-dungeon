@@ -1,6 +1,6 @@
 import { CHARACTERS } from '../characters.js';
 import { spriteEl, spriteKeyForCharacter } from '../sprites/index.js';
-import { h, ja, ZONES, zoneLabel, CHAR_EMOJI, TYPE_LABELS } from '../uikit.js';
+import { h, ja, ZONES, zoneLabel, TYPE_LABELS } from '../uikit.js';
 
 function solved(item) {
   if (item.type === 'yoji') return ja(String(item.prompt).replace('○', item.answer), 'wr-q');
@@ -24,7 +24,7 @@ export function render(root, state, actions) {
         spriteEl(spriteKeyForCharacter(run.character), { scale: 4, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
       h('div', { class: 'result-icon', 'aria-hidden': 'true' }, cleared ? '🏆' : '🪦'),
       h('h2', {}, cleared ? '던전 정복!' : '쓰러졌다…'),
-      h('p', { class: 'note' }, `${CHAR_EMOJI[run.character]} ${ch.name} · 시작 ${zoneLabel(run.startZone)}`)),
+      h('p', { class: 'note' }, `${ch.name} · 시작 ${zoneLabel(run.startZone)}`)),
     h('dl', { class: 'stats-strip stats-4' },
       h('div', {}, h('dt', {}, '도달'), h('dd', {}, `구역 ${run.zone} · ${run.floor}층`, h('small', {}, ZONES[run.zone].short))),
       h('div', {}, h('dt', {}, '레벨'), h('dd', {}, `Lv ${run.level}`)),

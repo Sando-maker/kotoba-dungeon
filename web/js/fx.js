@@ -183,10 +183,10 @@ export function resumeBossIntro(stage, name, remainingMs) {
   return remainingMs;
 }
 
-export function playLevelUp(stage) {
+export function playLevelUp(stage, level) {
   const still = prefersReducedMotion();
   const p = role(stage, 'player');
-  spawn(stage, p, node('fx-text fx-lvl', 'LEVEL UP!', still), DUR.levelUp);
+  spawn(stage, p, node('fx-text fx-lvl', level ? `LEVEL UP! Lv ${level}` : 'LEVEL UP!', still), DUR.levelUp);
   if (still) { pulse(stage, p, 'fx-glow', 150); return DUR.levelUp; }
   spawn(stage, p, node('fx-pillar'), 700);
   pulse(stage, p, 'fx-glow', 500);

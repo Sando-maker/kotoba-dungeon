@@ -601,7 +601,9 @@ h2, h3 { margin: 0; }
 @media (max-width: 420px) {
   /* phones: ×2 integer scale (32×32 → 64px, bosses 48×48 → 96px) */
   .arena .sprite { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
-  .fx-body { height: 100px; }
+  /* 80px holder: 64px sprites sit inside it; 96px bosses rise into the arena's reserved top padding, so layout never moves */
+  .arena { padding-top: 18px; }
+  .fx-body { height: 80px; }
   .fx-body::before { width: 92px; height: 80px; }
   .fx-body::after { width: 64px; height: 9px; }
   .fx-body.is-boss::before { width: 120px; height: 104px; }
@@ -617,6 +619,19 @@ h2, h3 { margin: 0; }
   .combo.tier-1 .combo-n { font-size: 1.2rem; }
   .combo.tier-2 .combo-n { font-size: 1.3rem; }
   .combo.tier-3 .combo-n { font-size: 1.4rem; }
+}
+@media (max-width: 480px) and (max-height: 720px) {
+  /* short phones (375x667): keep all four choices visible during a timed question */
+  .battle-screen { gap: 6px; }
+  .arena { padding-bottom: 8px; }
+  .fighter { gap: 4px; }
+  .f-info { gap: 2px; }
+  .f-stat { display: none; }
+  .timer { margin-top: 12px; }
+  .qcard { padding: 6px 10px 8px; }
+  .prompt { font-size: max(20px, min(var(--max), 56px, calc(var(--avail) / var(--len)))); margin-top: 0; }
+  .choices { gap: 6px; }
+  .choice { min-height: 46px; padding-top: 4px; padding-bottom: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sp-result.is-win { animation: none; }
