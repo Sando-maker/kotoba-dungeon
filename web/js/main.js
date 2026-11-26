@@ -7,7 +7,8 @@ import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
 import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun } from './run.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
-import { saveMeta, loadMeta, saveRun, loadRun, clearRun } from './save.js';
+import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
+import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
 import { h, zoneLabel } from './uikit.js';
 
@@ -38,6 +39,16 @@ const state = {
 // ---------- persistence (disabled in debug mode) ----------
 const persistMeta = () => { if (!state.debug) saveMeta(state.meta); };
 const persistRun = () => { if (!state.debug) { if (state.run) saveRun(state.run); else clearRun(); } };
+
+// One notice per session when the browser refuses to store progress.
+let saveWarned = false;
+setSaveFailHandler(() => {
+  if (saveWarned) return;
+  saveWarned = true;
+  const n = h('div', { class: 'global-notice', role: 'status' }, '⚠️ 이 환경에서는 진행 상황이 저장되지 않아요');
+  document.body.append(n);
+  setTimeout(() => n.remove(), 6000);
+});
 
 // ---------- timers / keys ----------
 let timers = [];
@@ -82,6 +93,7 @@ function showError(msg, retry) {
       h('button', { class: 'btn', onclick: () => go('title') }, '타이틀로'))));
 }
 
+// loadZone caches the in-flight promise, so a prefetch and ensureZone share one fetch.
 async function ensureZone(z, msg) {
   if (state.zones[z]) return state.zones[z];
   showLoading(msg || `${zoneLabel(z)} 지도를 펼치는 중…`);
@@ -129,10 +141,31 @@ async function enterBattle() {
 
 function askQuestion(toast = null) {
   const limitMs = timeLimitMs(state.run);
-  state.ui = { phase: 'ask', limitMs, deadline: Date.now() + (state.debug ? limitMs * 0.62 : limitMs), feedback: null, toast };
+  state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
   go('battle');
-  later(() => onAnswer(null), limitMs);
+  if (document.hidden) state.ui = pauseTimer(state.ui, Date.now()); // e.g. advanced while in a background tab
+  else armQuestionTimer();
 }
+function armQuestionTimer() { later(() => onAnswer(null), Math.max(0, state.ui.deadline - Date.now())); }
+
+// A hidden tab pauses the question clock and the wrong-answer auto-continue; both resume on return.
+document.addEventListener('visibilitychange', () => {
+  if (state.debug || state.screen !== 'battle') return;
+  const ui = state.ui;
+  if (document.hidden) {
+    if (ui.phase === 'ask' && !ui.paused) { clearTimers(); state.ui = pauseTimer(ui, Date.now()); }
+    else if (ui.phase === 'feedback' && ui.autoMs && !ui.autoPaused) { clearTimers(); ui.autoPaused = true; }
+  } else if (ui.phase === 'ask' && ui.paused) {
+    state.ui = resumeTimer(ui, Date.now());
+    render();
+    armQuestionTimer();
+  } else if (ui.phase === 'feedback' && ui.autoPaused) {
+    ui.autoPaused = false;
+    const bar = root.querySelector('.auto-bar > span'); // restart the countdown strip in sync
+    if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
+    later(advance, ui.autoMs);
+  }
+});
 
 function onAnswer(idx) {
   if (state.screen !== 'battle' || state.ui.phase !== 'ask') return;
@@ -141,7 +174,7 @@ function onAnswer(idx) {
   if (!q) return;
   if (idx !== null && (idx < 0 || idx >= q.choices.length || q.choices[idx] === null)) return;
   // A click that lands after the bar emptied (e.g. throttled background tab) counts as a timeout.
-  if (idx !== null && !state.debug && Date.now() > state.ui.deadline) idx = null;
+  if (idx !== null && !state.debug && isLate(state.ui, Date.now())) idx = null;
   clearTimers();
   const item = itemById(q.itemId, run0.zone);
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
@@ -156,13 +189,17 @@ function onAnswer(idx) {
   persistMeta();
   persistRun();
   if (ended) finishRunNow();
+  // Timeouts wait for 계속/Enter (no auto-advance), so an unattended game cannot play itself out.
+  const autoMs = feedbackDelayMs(r.result, idx);
   state.ui = {
-    ...state.ui, phase: 'feedback', toast: null,
+    ...state.ui, phase: 'feedback', toast: null, autoMs, autoPaused: false,
     feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
   };
   render();
-  const ms = r.result.correct ? (r.result.killed ? 1100 : 800) : 6000;
-  later(advance, ms);
+  if (autoMs !== null) {
+    if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
+    else later(advance, autoMs);
+  }
 }
 
 function advance() {
@@ -337,7 +374,7 @@ async function debugBoot(screen) {
   state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
   const mkRun = () => {
     let r = newRun(p.get('char') || 'robot', zone, state.meta, 42);
-    r = { ...r, floor: Number(p.get('floor') || 3), items: ['iron_sword', 'potion', 'eraser', 'hourglass', 'reading_blade'], gold: 37 };
+    r = { ...r, floor: Number(p.get('floor') || 3), items: ['iron_sword', 'potion', 'eraser', 'hourglass', 'reading_blade'] };
     return r;
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
@@ -357,7 +394,7 @@ async function debugBoot(screen) {
     const fb = p.get('fb');
     if (fb) {
       const q = state.run.battle.question;
-      onAnswer(fb === 'right' ? q.answerIndex : (q.answerIndex + 1) % 4);
+      onAnswer(fb === 'timeout' ? null : fb === 'right' ? q.answerIndex : (q.answerIndex + 1) % 4);
     }
     return;
   }

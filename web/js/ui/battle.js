@@ -31,7 +31,6 @@ export function render(root, state, actions) {
     h('span', { class: 'hud-floor' }, run.floor === B.floorsPerZone ? '👑 보스층' : `${run.floor} / ${B.floorsPerZone}층`),
     h('span', { class: 'hud-lv', title: `경험치 ${run.exp} / ${B.expToNext(run.level)}` },
       `Lv ${run.level}`, h('span', { class: 'mini-bar' }, h('span', { style: { width: `${Math.min(100, (run.exp / B.expToNext(run.level)) * 100)}%` } }))),
-    h('span', { class: 'hud-gold' }, `💰 ${run.gold}`),
     h('button', { class: 'btn btn-ghost btn-small hud-leave', onclick: actions.leaveBattle, title: '타이틀로 (자동 저장됨)', 'aria-label': '나가기 (자동 저장됨)' }, '⏸', h('span', { class: 'hide-sm' }, ' 나가기')));
 
   // ---- arena ----
@@ -123,7 +122,8 @@ export function render(root, state, actions) {
       h('div', { class: 'fb-row' }, h('span', { class: 'fb-label' }, '문제'), solvedForm(item)),
       h('div', { class: 'fb-row' }, h('span', { class: 'fb-label' }, '뜻(영어)'), h('span', { class: 'gloss', lang: 'en' }, item.gloss)),
       lines.length ? h('p', { class: 'fb-dmg' }, lines.join(' · ')) : null,
-      h('div', { class: 'fb-foot' }, btn, h('div', { class: 'auto-bar', 'aria-hidden': 'true' }, h('span', {}))));
+      // Timeouts wait for the player (no auto-continue strip); wrong answers continue after 6 s.
+      h('div', { class: 'fb-foot' }, btn, fb.chosen === null ? null : h('div', { class: 'auto-bar', 'aria-hidden': 'true' }, h('span', {}))));
     if (!state.debug) requestAnimationFrame(() => { btn.focus({ preventScroll: true }); feedback.scrollIntoView({ block: 'nearest', behavior: reduceMotion() ? 'auto' : 'smooth' }); });
   }
 

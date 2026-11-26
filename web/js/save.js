@@ -10,7 +10,15 @@ const RUN_KEY = 'jrl.run.v1';
 const read = (key) => {
   try { const s = localStorage.getItem(key); return s === null ? null : JSON.parse(s); } catch (e) { return null; }
 };
-const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } };
+// Called with the error whenever a save write fails (storage disabled, full, private mode…).
+let onSaveFail = null;
+export function setSaveFailHandler(fn) { onSaveFail = fn; }
+const write = (key, v) => {
+  try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) {
+    if (onSaveFail) { try { onSaveFail(e); } catch (_) { /* never break the game over a notice */ } }
+    return false;
+  }
+};
 
 export const saveMeta = (meta) => write(META_KEY, meta);
 export function loadMeta() {

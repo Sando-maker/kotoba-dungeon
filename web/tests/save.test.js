@@ -2,7 +2,7 @@ import { test, assert, assertEq } from './harness.js';
 import { defaultMeta } from '../js/meta.js';
 import { setQuestion } from '../js/combat.js';
 import { newRun, startFloor } from '../js/run.js';
-import { saveMeta, loadMeta, saveRun, loadRun, clearRun } from '../js/save.js';
+import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from '../js/save.js';
 
 const KM = 'jrl.meta.v1', KR = 'jrl.run.v1';
 // Back up and restore the real keys around each test.
@@ -94,4 +94,27 @@ test('loadMeta drops out-of-range zones and always unlocks 0', () => sandbox(() 
   localStorage.setItem(KM, JSON.stringify({ ...defaultMeta(), unlockedZones: [3, 9, -1, 2.5, 5], clearedZones: [0, 8, 2] }));
   const m = loadMeta();
   assertEq(m.unlockedZones, [0, 3, 5]); assertEq(m.clearedZones, [0, 2]);
+}));
+test('failed save write reports to the handler (and never throws)', () => sandbox(() => {
+  const calls = [];
+  const orig = Storage.prototype.setItem;
+  setSaveFailHandler((e) => calls.push(e));
+  try {
+    Storage.prototype.setItem = function () { throw new Error('QuotaExceededError'); };
+    saveMeta(defaultMeta());
+    saveRun(newRun('robot', 0, defaultMeta(), 1));
+  } finally {
+    Storage.prototype.setItem = orig;
+  }
+  assertEq(calls.length, 2);
+  saveMeta(defaultMeta());
+  assertEq(calls.length, 2, 'successful write does not report');
+  setSaveFailHandler(() => { throw new Error('handler bug'); });
+  try {
+    Storage.prototype.setItem = function () { throw new Error('x'); };
+    saveMeta(defaultMeta()); // must not throw
+  } finally {
+    Storage.prototype.setItem = orig;
+    setSaveFailHandler(null);
+  }
 }));

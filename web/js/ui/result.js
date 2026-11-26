@@ -36,5 +36,11 @@ export function render(root, state, actions) {
       h('button', { class: 'btn btn-primary btn-big', onclick: actions.playAgain }, '다시 도전'),
       h('button', { class: 'btn btn-big', onclick: actions.toTitle }, '타이틀로'))));
 
-  actions.setKeys((e) => { if (e.key === 'Enter') { actions.playAgain(); return true; } return false; });
+  // Ignore keys briefly after mounting so a quick second Enter (from the last question) can't skip this list.
+  const readyAt = performance.now() + 400;
+  actions.setKeys((e) => {
+    if (performance.now() < readyAt) return e.key === 'Enter' || e.key === ' ';
+    if (e.key === 'Enter') { actions.playAgain(); return true; }
+    return false;
+  });
 }
