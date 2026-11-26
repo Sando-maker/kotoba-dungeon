@@ -66,6 +66,11 @@ export function spriteEl(key, { frame = 'idle', scale = 3, className = '', label
   return h('span', {
     class: `sprite ${mode} ${className}`.trim(), 'data-sprite': key,
     role: label ? 'img' : null, 'aria-label': label, 'aria-hidden': label ? null : 'true',
-    style: { width: `${s.w * n}px`, height: `${s.h * n}px` },
+    // --sw/--sh let CSS pick another integer scale (e.g. ×2 on phones); a random negative
+    // delay keeps sprites on one screen from blinking in lockstep.
+    style: {
+      width: `${s.w * n}px`, height: `${s.h * n}px`, '--sw': String(s.w), '--sh': String(s.h),
+      '--sprite-delay': `-${(Math.random() * 1.1).toFixed(2)}s`,
+    },
   }, kids);
 }

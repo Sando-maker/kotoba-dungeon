@@ -11,6 +11,7 @@ import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } fr
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
 import { h, zoneLabel } from './uikit.js';
+import * as fx from './fx.js';
 
 import * as title from './ui/title.js';
 import * as placement from './ui/placement.js';
@@ -74,18 +75,21 @@ function go(screen, payload) {
 }
 function render() {
   keyHandler = null;
+  fx.cancelAll(); // effects belong to the DOM being replaced
   root.replaceChildren();
   SCREENS[state.screen].render(root, state, actions);
 }
 
 function showLoading(msg) {
   clearTimers();
+  fx.cancelAll();
   keyHandler = null;
   root.replaceChildren(h('div', { class: 'screen loading-screen' },
     h('div', { class: 'loading-torch', 'aria-hidden': 'true' }, '🔥'),
     h('p', { class: 'loading-text' }, msg)));
 }
 function showError(msg, retry) {
+  fx.cancelAll();
   root.replaceChildren(h('div', { class: 'screen loading-screen' },
     h('div', { class: 'loading-torch', 'aria-hidden': 'true' }, '⚠️'),
     h('p', { class: 'loading-text' }, msg),
@@ -127,23 +131,25 @@ async function enterBattle() {
   let zd;
   try { zd = await ensureZone(run.zone); } catch (e) { return showError('문제 데이터를 불러오지 못했습니다.', enterBattle); }
   run = state.run;
-  let toast = null;
+  let toast = null, bossIntro = false;
   if (!run.battle) {
     run = startFloor(run);
     toast = run.battle.enemy.boss ? `⚠️ 보스 등장 — ${run.battle.enemy.name}` : (run.floor === 1 ? `${zoneLabel(run.zone)} 진입` : `${run.floor}층`);
+    bossIntro = !!run.battle.enemy.boss; // only on a fresh floor, never on resume
   }
   const q = run.battle.question;
   if (!q || !itemById(q.itemId, run.zone)) run = nextQuestion({ ...run, battle: { ...run.battle, question: null } }, zd, state.meta.wrongNotes);
   state.run = run;
   persistRun();
   prefetch(run.zone + 1);
-  askQuestion(toast);
+  askQuestion(toast, bossIntro);
 }
 
-function askQuestion(toast = null) {
+function askQuestion(toast = null, bossIntro = false) {
   const limitMs = timeLimitMs(state.run);
-  state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
+  state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast, bossIntro }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
   go('battle');
+  if (bossIntro) fx.playBossIntro(arena(), state.run.battle.enemy.name); // visual only; input stays live
   if (document.hidden) state.ui = pauseTimer(state.ui, Date.now()); // e.g. advanced while in a background tab
   else armQuestionTimer();
 }
@@ -197,10 +203,22 @@ function onAnswer(idx) {
     feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
   };
   render();
+  playAnswerFx(r.result, r.battle.combo, run.level > run0.level);
   if (autoMs !== null) {
     if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
     else later(advance, autoMs);
   }
+}
+
+// Effects are visual only and finish inside the auto-advance window (0.8 s, 1.1 s on a kill).
+const arena = () => root.querySelector('.arena');
+function playAnswerFx(res, combo, levelUp) {
+  const stage = arena();
+  if (!stage) return;
+  if (res.correct) fx.playCorrect(stage, { damage: res.damageDealt, combo, killed: res.killed });
+  else fx.playWrong(stage, { damage: res.damageTaken, dealt: res.damageDealt, killed: res.killed });
+  if (levelUp) fx.playLevelUp(stage);
+  if (res.revived) fx.playRevive(stage);
 }
 
 function advance() {
@@ -374,7 +392,7 @@ async function debugBoot(screen) {
   const allZones = [0, 1, 2, 3, 4, 5, 6, 7];
   state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
   const mkRun = () => {
-    let r = newRun(p.get('char') || 'robot', zone, state.meta, 42);
+    let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42);
     r = { ...r, floor: Number(p.get('floor') || 3), items: ['iron_sword', 'potion', 'eraser', 'hourglass', 'reading_blade'] };
     return r;
   };
@@ -390,6 +408,7 @@ async function debugBoot(screen) {
   r = nextQuestion(r, zd, {});
   if (screen === 'battle') {
     r = { ...r, battle: { ...r.battle, combo: 4, enemy: { ...r.battle.enemy, hp: Math.ceil(r.battle.enemy.maxHp * 0.55) } } };
+    if (p.get('fx')) return debugFx(p.get('fx'), r, zd, p);
     state.run = r;
     askQuestion();
     const fb = p.get('fb');
@@ -410,6 +429,61 @@ async function debugBoot(screen) {
     return;
   }
   go('title');
+}
+
+// ?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|revive|boss> replays one effect through the
+// real answer path every 2.6 s. &freeze=<ms> instead plays it once and pauses everything <ms> after it
+// starts (for mid-effect screenshots); &delay=<ms> waits before playing; &motion=reduce forces reduced motion.
+function debugFx(name, base, zd, p) {
+  let frozen = false;
+  fx.setScheduler({ set: (fn, ms) => setTimeout(() => { if (!frozen) fn(); }, ms), clear: (id) => clearTimeout(id) });
+  if (p.get('motion') === 'reduce') fx.setReducedMotion(true);
+  const play = () => {
+    const b = base.battle;
+    let r = { ...base, battle: { ...b, enemy: { ...b.enemy, hp: b.enemy.maxHp } } }; // survives one hit
+    if (name === 'kill') r = { ...r, battle: { ...r.battle, enemy: { ...b.enemy, hp: 1 } } };
+    if (name === 'combo') r = { ...r, battle: { ...r.battle, combo: 9 } };
+    if (name === 'levelup') r = { ...r, exp: B.expToNext(r.level) - 1 };
+    if (name === 'revive') r = { ...r, battle: { ...r.battle, player: { ...b.player, hp: 1, revivesLeft: 1 }, enemy: { ...r.battle.enemy, atk: 999 } } };
+    if (name === 'boss') {
+      state.run = nextQuestion(startFloor({ ...base, battle: null, floor: B.floorsPerZone }), zd, {});
+      return askQuestion(`⚠️ 보스 등장 — ${state.run.battle.enemy.name}`, true);
+    }
+    state.run = r;
+    askQuestion();
+    const q = state.run.battle.question;
+    onAnswer(name === 'timeout' ? null : (name === 'wrong' || name === 'revive') ? (q.answerIndex + 1) % 4 : q.answerIndex);
+  };
+  const delay = Number(p.get('delay') || 300);
+  const freeze = p.get('freeze');
+  state.run = base;
+  askQuestion();
+  // Headless screenshots run on virtual time where CSS animations may not tick, so the freeze seeks
+  // each animation to the time since its element (or class) appeared, then pauses it.
+  // own class change wins; otherwise the nearest inserted ancestor (ancestors' class changes are ignored)
+  const born = new WeakMap(), classed = new WeakMap();
+  new MutationObserver((list) => {
+    const t = performance.now();
+    for (const m of list) {
+      if (m.type === 'attributes') classed.set(m.target, t);
+      else m.addedNodes.forEach(n => born.set(n, t));
+    }
+  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  setTimeout(() => {
+    play();
+    if (freeze === null) { setInterval(play, 2600); return; }
+    setTimeout(() => {
+      frozen = true;
+      const now = performance.now();
+      for (const a of document.getAnimations()) {
+        let el = a.effect && a.effect.target;
+        let t = el && classed.has(el) ? classed.get(el) : null;
+        while (el && t === null) { if (born.has(el)) t = born.get(el); el = el.parentElement; }
+        a.pause();
+        if (t !== null) a.currentTime = Math.max(0, now - t);
+      }
+    }, Number(freeze));
+  }, delay);
 }
 
 // ---------- boot ----------

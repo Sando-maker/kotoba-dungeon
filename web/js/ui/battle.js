@@ -1,7 +1,8 @@
 import { B } from '../balance.js';
 import { CHARACTERS } from '../characters.js';
 import { getItem } from '../items.js';
-import { h, ja, bar, zoneLabel, CHAR_EMOJI, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
+import { h, ja, bar, zoneLabel, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
+import { spriteEl, spriteKeyForCharacter, spriteKeyForEnemy } from '../sprites/index.js';
 
 function solvedForm(item) {
   if (item.type === 'yoji') return ja(String(item.prompt).replace('○', item.answer));
@@ -9,8 +10,6 @@ function solvedForm(item) {
 }
 
 const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-
-function popup(text, cls) { return h('span', { class: `popup ${cls}`, 'aria-hidden': 'true' }, text); }
 
 export function render(root, state, actions) {
   const run = state.run || (state.res && state.res.run);
@@ -34,36 +33,42 @@ export function render(root, state, actions) {
     h('button', { class: 'btn btn-ghost btn-small hud-leave', onclick: actions.leaveBattle, title: '타이틀로 (자동 저장됨)', 'aria-label': '나가기 (자동 저장됨)' }, '⏸', h('span', { class: 'hide-sm' }, ' 나가기')));
 
   // ---- arena ----
+  // Hits, damage numbers and flashes are transient effects played by fx.js (main.js);
+  // the render only carries the lasting state (a killed enemy stays gone).
   const pClass = ['fighter', 'player'];
   const eClass = ['fighter', 'enemy'];
-  const pFx = [], eFx = [];
-  if (res) {
-    if (res.damageDealt > 0) { eClass.push('hit'); eFx.push(popup(`-${res.damageDealt}`, res.correct ? 'dmg' : 'dmg dmg-small')); }
-    if (res.killed) eClass.push('dead');
-    if (res.damageTaken > 0) { pClass.push('hurt'); pFx.push(popup(`-${res.damageTaken}`, 'hurt-num')); }
-  }
+  if (res && res.killed) eClass.push('dead');
+  // Level-up / revive / boss entrance get a visual effect; the toast stays for screen readers.
+  const fxToast = !!((res && res.revived) || (fb && fb.levelUp) || ui.bossIntro);
   const toastText = res && res.revived ? '💀 부활했다!' : (fb && fb.levelUp ? `⬆️ 레벨 업! Lv ${run.level}` : ui.toast);
   ui.toast = null; // one-shot
+  ui.bossIntro = false;
+
+  const enemyKey = spriteKeyForEnemy(enemy.name);
+  const heroBody = h('div', { class: 'fx-body', 'data-fx': 'player' },
+    spriteEl(spriteKeyForCharacter(run.character), { scale: 3 }));
+  const enemyBody = h('div', { class: `fx-body ${enemy.boss ? 'is-boss' : ''}`, 'data-fx': 'enemy' },
+    enemyKey ? spriteEl(enemyKey, { scale: 3 }) // old saves: lookup by name, emoji if unknown
+      : h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji));
+  const t = combo >= 10 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
 
   const arena = h('section', { class: 'arena', 'aria-label': '전투' },
     h('div', { class: pClass.join(' ') },
-      h('div', { class: 'avatar', 'aria-hidden': 'true' }, CHAR_EMOJI[run.character]),
+      heroBody,
       h('div', { class: 'f-info' },
         h('div', { class: 'f-name' }, ch.name, player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활' }, `부활 ${player.revivesLeft}`) : null),
         bar(player.hp, player.maxHp, 'hp-player'),
-        h('div', { class: 'f-stat' }, `공격 ${player.atk}`)),
-      pFx),
-    h('div', { class: `combo ${combo >= 3 ? 'hot' : ''} ${combo ? '' : 'is-zero'}`, 'aria-label': `콤보 ${combo}` },
+        h('div', { class: 'f-stat' }, `공격 ${player.atk}`))),
+    h('div', { class: `combo ${combo >= 3 ? 'hot' : ''} tier-${t} ${combo ? '' : 'is-zero'}`, 'aria-label': `콤보 ${combo}` },
       h('span', { class: 'combo-n' }, combo ? `🔥${combo}` : '—'),
       h('span', { class: 'combo-l' }, combo ? `콤보 ×${comboMul.toFixed(2).replace(/\.?0+$/, '')}` : '콤보')),
     h('div', { class: eClass.join(' ') },
+      enemyBody,
       h('div', { class: 'f-info' },
         h('div', { class: 'f-name' }, enemy.boss ? h('span', { class: 'tag tag-boss' }, 'BOSS') : null, enemy.name),
         bar(enemy.hp, enemy.maxHp, 'hp-enemy'),
-        h('div', { class: 'f-stat' }, `공격 ${enemy.atk}`)),
-      h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji),
-      eFx),
-    toastText ? h('div', { class: 'toast', role: 'status' }, toastText) : null);
+        h('div', { class: 'f-stat' }, `공격 ${enemy.atk}`))),
+    toastText ? h('div', { class: `toast ${fxToast ? 'sr-only' : ''}`, role: 'status' }, toastText) : null);
 
   // ---- timer ----
   const fill = h('div', { class: 'timer-fill' });

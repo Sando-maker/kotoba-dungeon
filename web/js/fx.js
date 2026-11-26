@@ -1,0 +1,213 @@
+// Battle effects. Visual only: they add classes and short-lived child nodes to the arena
+// ("stage") and remove them on a timer; they never touch game state or block input.
+// Every play* returns its total duration in ms. cancelAll() undoes everything at once.
+// Stage contract: [data-fx="player"] and [data-fx="enemy"] are the fighters' sprite holders.
+import { SPRITES, spriteURL } from './sprites/index.js';
+import { PALETTE, PALETTE_KEYS } from './sprites/palette.js';
+import { h } from './uikit.js';
+
+// ---- motion preference (override for tests / debug) ----
+let forcedReduced = null;
+export function setReducedMotion(v) { forcedReduced = v === null || v === undefined ? null : !!v; }
+export function prefersReducedMotion() {
+  if (forcedReduced !== null) return forcedReduced;
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+// ---- scheduler (fake clock in tests) ----
+const realClock = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) };
+let clock = realClock;
+export function setScheduler(c) { clock = c || realClock; }
+
+// ---- per-stage bookkeeping ----
+const live = new Map(); // stage -> { timers:Set, nodes:Set, pulses:Map<el, Map<cls, rec>> }
+function reg(stage) {
+  let r = live.get(stage);
+  if (!r) { r = { timers: new Set(), nodes: new Set(), pulses: new Map() }; live.set(stage, r); }
+  return r;
+}
+function prune(stage) {
+  const r = live.get(stage);
+  if (r && !r.timers.size && !r.nodes.size && !r.pulses.size) live.delete(stage);
+}
+function after(stage, ms, fn) {
+  const r = reg(stage);
+  const id = clock.set(() => { r.timers.delete(id); fn(); prune(stage); }, ms);
+  r.timers.add(id);
+  return id;
+}
+// Append a transient node to parent for ms (optionally after a delay).
+function spawn(stage, parent, node, ms, delay = 0) {
+  if (!parent) return;
+  const r = reg(stage);
+  const add = () => {
+    node.classList.add('fx-node');
+    parent.append(node);
+    r.nodes.add(node);
+    after(stage, ms, () => { node.remove(); r.nodes.delete(node); });
+  };
+  if (delay > 0) after(stage, delay, add); else add();
+}
+// Add cls to el for ms; a repeat restarts it. `swap` is a class removed meanwhile and restored after.
+function pulse(stage, el, cls, ms, { delay = 0, swap = null } = {}) {
+  if (!el) return;
+  if (delay > 0) { after(stage, delay, () => pulse(stage, el, cls, ms, { swap })); return; }
+  const r = reg(stage);
+  let byCls = r.pulses.get(el);
+  if (!byCls) { byCls = new Map(); r.pulses.set(el, byCls); }
+  const old = byCls.get(cls);
+  if (old) { clock.clear(old.id); r.timers.delete(old.id); el.classList.remove(cls); void el.offsetWidth; }
+  const rec = { swap: old ? old.swap : (swap && el.classList.contains(swap) ? swap : null) };
+  if (rec.swap) el.classList.remove(rec.swap);
+  el.classList.add(cls);
+  rec.id = after(stage, ms, () => endPulse(r, el, cls));
+  byCls.set(cls, rec);
+}
+function endPulse(r, el, cls) {
+  const byCls = r.pulses.get(el);
+  const rec = byCls && byCls.get(cls);
+  if (!rec) return;
+  el.classList.remove(cls);
+  if (rec.swap) el.classList.add(rec.swap);
+  byCls.delete(cls);
+  if (!byCls.size) r.pulses.delete(el);
+}
+
+export function cancelAll(stage) {
+  const stages = stage ? [stage] : [...live.keys()];
+  for (const s of stages) {
+    const r = live.get(s);
+    if (!r) continue;
+    r.timers.forEach(id => clock.clear(id));
+    r.timers.clear();
+    r.nodes.forEach(n => n.remove());
+    r.nodes.clear();
+    for (const [el, byCls] of r.pulses) for (const cls of [...byCls.keys()]) endPulse(r, el, cls);
+    live.delete(s);
+  }
+}
+
+// ---- helpers ----
+const role = (stage, who) => stage.querySelector(`[data-fx="${who}"]`);
+const spriteOf = (body) => body && body.querySelector('.sprite');
+// Nodes made under reduced motion are shown still (CSS: .fx-still { animation: none }).
+const node = (cls, text, still) => h('div', { class: `${cls}${still ? ' fx-still' : ''}`, 'aria-hidden': 'true' }, text);
+const tier = (combo) => (combo >= 10 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0);
+
+function damageNumber(stage, body, n, cls, ms, delay, still) {
+  if (!(n > 0)) return;
+  spawn(stage, body, node(`fx-dmg ${cls}`, `-${n}`, still), ms, delay);
+}
+
+// Pixel scatter: real opaque pixels of the enemy sprite fly apart and fall.
+function scatter(stage, body, delay) {
+  const sp = spriteOf(body);
+  const s = sp && SPRITES[sp.dataset.sprite];
+  if (!s) return;
+  const rows = s.frames.idle[0];
+  const cells = [];
+  for (let y = 0; y < s.h; y += 2) for (let x = 0; x < s.w; x += 2) if (rows[y][x] !== '.') cells.push([x, y, rows[y][x]]);
+  const n = Math.min(36, cells.length);
+  // The burst sits in the holder (not the sprite, which fades out) over the sprite's box.
+  const w = sp.offsetWidth || parseFloat(sp.style.width) || s.w * 3;
+  const scale = Math.max(1, Math.round(w / s.w));
+  const burst = h('div', { class: 'fx-burst', 'aria-hidden': 'true', style: { width: `${s.w * scale}px`, height: `${s.h * scale}px` } });
+  for (let i = 0; i < n; i++) {
+    const [x, y, k] = cells[Math.floor(Math.random() * cells.length)];
+    const dx = ((x / s.w - 0.5) * 120 + (Math.random() - 0.5) * 60) * (scale / 3); // spread scales with sprite size
+    const up = -20 - Math.random() * 40;
+    burst.append(h('i', {
+      class: 'fx-px',
+      style: {
+        left: `${(x / s.w) * 100}%`, top: `${(y / s.h) * 100}%`, width: `${scale * 2}px`, height: `${scale * 2}px`,
+        background: PALETTE[PALETTE_KEYS.indexOf(k)], '--dx': `${dx.toFixed(0)}px`, '--dy1': `${up.toFixed(0)}px`,
+        '--dy2': `${(30 + Math.random() * 40).toFixed(0)}px`, 'animation-delay': `${Math.floor(Math.random() * 60)}ms`,
+      },
+    }));
+  }
+  spawn(stage, body, burst, 700, delay);
+}
+
+// ---- effects ----
+export const DUR = { correct: 700, kill: 940, wrong: 720, boss: 1800, levelUp: 750, revive: 1000 };
+
+export function playCorrect(stage, { damage = 0, combo = 0, killed = false } = {}) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player'), e = role(stage, 'enemy');
+  damageNumber(stage, e, damage, '', 700, 0, still);
+  if (still) {
+    pulse(stage, e, 'fx-flash', 120);
+    return killed ? 700 : DUR.correct;
+  }
+  pulse(stage, spriteOf(p), 'is-attack', 280, { swap: 'is-idle' });
+  pulse(stage, p, 'fx-step', 280);
+  spawn(stage, e, node('fx-slash'), 300, 60);
+  pulse(stage, e, 'fx-flash', 140, { delay: 80 });
+  if ([3, 5, 10].includes(combo) || tier(combo) === 3) pulse(stage, stage.querySelector('.combo'), 'fx-combo-up', 500);
+  if (killed) { scatter(stage, e, 220); return DUR.kill; }
+  return DUR.correct;
+}
+
+export function playWrong(stage, { damage = 0, dealt = 0, killed = false } = {}) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player'), e = role(stage, 'enemy');
+  damageNumber(stage, e, dealt, 'is-small', 600, 0, still);
+  if (still) {
+    damageNumber(stage, p, damage, 'is-hurt', 600, 0, true);
+    pulse(stage, p, 'fx-hurt', 150);
+    return 600;
+  }
+  pulse(stage, e, 'fx-lunge', 320);
+  pulse(stage, p, 'fx-hurt', 220, { delay: 120 });
+  pulse(stage, stage, 'shake', 300, { delay: 120 });
+  damageNumber(stage, p, damage, 'is-hurt', 700, 0, false); // CSS delays it to the lunge's impact
+  if (killed) { scatter(stage, e, 220); return DUR.kill; }
+  return DUR.wrong;
+}
+
+export function playBossIntro(stage, name) {
+  const still = prefersReducedMotion();
+  spawn(stage, stage, node('fx-banner', `보스 등장! ${name}`, still), DUR.boss);
+  if (!still) pulse(stage, role(stage, 'enemy'), 'fx-enter', 600);
+  return DUR.boss;
+}
+
+export function playLevelUp(stage) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player');
+  spawn(stage, p, node('fx-text fx-lvl', 'LEVEL UP!', still), DUR.levelUp);
+  if (still) { pulse(stage, p, 'fx-glow', 150); return DUR.levelUp; }
+  spawn(stage, p, node('fx-pillar'), 700);
+  pulse(stage, p, 'fx-glow', 500);
+  return DUR.levelUp;
+}
+
+// Skeleton revive: the sprite falls apart into horizontal slices, then they snap back.
+export function playRevive(stage) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player');
+  spawn(stage, p, node('fx-text fx-revive', '부활!', still), DUR.revive);
+  if (still) { pulse(stage, p, 'fx-holy', 150); return DUR.revive; }
+  const sp = spriteOf(p);
+  const s = sp && SPRITES[sp.dataset.sprite];
+  if (s) {
+    const url = spriteURL(sp.dataset.sprite, 'idle', 0);
+    const N = 4;
+    const bones = h('div', { class: 'fx-bones', 'aria-hidden': 'true' });
+    for (let i = 0; i < N; i++) {
+      const top = (i / N) * 100, bottom = 100 - ((i + 1) / N) * 100;
+      bones.append(h('i', {
+        class: 'fx-bone',
+        style: {
+          'background-image': `url("${url}")`, 'clip-path': `inset(${top}% 0 ${bottom}% 0)`,
+          '--fall': `${((N - 1 - i) / N) * 100}%`, '--rot': `${(i % 2 ? 1 : -1) * (6 + i * 5)}deg`,
+          '--dx': `${(i % 2 ? 1 : -1) * (4 + i * 3)}px`, 'animation-delay': `${i * 30}ms`,
+        },
+      }));
+    }
+    spawn(stage, sp, bones, DUR.revive);
+    pulse(stage, p, 'fx-reviving', DUR.revive);
+  }
+  pulse(stage, p, 'fx-holy', 200, { delay: 780 });
+  return DUR.revive;
+}
