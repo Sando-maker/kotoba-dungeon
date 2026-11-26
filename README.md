@@ -1,0 +1,54 @@
+# コトバ・ダンジョン (코토바 던전)
+
+일본어 문제를 맞히며 던전을 내려가는 브라우저 로그라이크 게임입니다.
+JLPT N5부터 한자검정 1급 수준까지 8개 구역(0~7)으로 이어지며, 문제는 모두 사전 데이터(JMdict·KANJIDIC2)에서 자동으로 만들었습니다.
+
+- 정답을 맞히면 적에게 피해를 주고 경험치를 얻습니다. 틀리거나 시간이 다 되면 피해를 입습니다.
+- 적을 쓰러뜨리면 무기·도구·이능력 중 하나를 고르고, 다음 층으로 내려가며 체력이 조금 회복됩니다.
+- 각 구역의 5층은 보스층입니다. 보스를 쓰러뜨리면 다음 구역이 열립니다.
+- 캐릭터는 3명(모험가·스켈레톤·로봇)이고 각자 플레이 방식이 다릅니다.
+- 틀린 문제는 오답노트에 올라가 다음 판에서 더 자주 나옵니다.
+- 진행 상황은 브라우저(localStorage)에 저장됩니다. 서버·가입은 필요 없습니다.
+
+## 로컬에서 플레이하기
+
+정적 파일만으로 돌아갑니다. ES 모듈과 `fetch`를 쓰므로 `file://`로 열면 안 되고, 간단한 웹 서버가 필요합니다.
+
+```sh
+py -m http.server 8000 --directory web
+```
+
+브라우저에서 <http://localhost:8000/> 을 엽니다. 조작: 보기 클릭 또는 숫자키 `1`~`4`, 힌트 `H`, 계속 `Enter`.
+
+`web/` 폴더를 그대로 아무 정적 호스팅(GitHub Pages 등)에 올려도 됩니다.
+
+## 문제 데이터 다시 만들기
+
+`web/data/zone*.json`은 저장소에 포함되어 있으므로 보통은 다시 만들 필요가 없습니다. 다시 만들려면 (Python 3.12, 표준 라이브러리만 사용):
+
+```powershell
+# 1. 원본 데이터 내려받기 (raw/ 에 저장, git에는 올리지 않음)
+powershell -ExecutionPolicy Bypass -File tools/fetch_raw.ps1
+# 2. 문제 데이터 생성 → web/data/zone0.json ~ zone7.json
+py -X utf8 -m tools.build_data
+# 3. 생성 결과 검사 (정답·오답 보기 점검)
+py -X utf8 -m tools.audit_data
+```
+
+## 테스트
+
+- Python (데이터 도구): `py -m unittest discover -s tools/tests -t . -v`
+- JavaScript (게임 로직): 웹 서버를 띄운 뒤 <http://localhost:8000/tests/test.html> 을 엽니다. 모두 통과하면 `ALL PASS (n)`이 표시됩니다.
+  헤드리스로 돌리려면 (Edge 예시):
+
+  ```powershell
+  & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --virtual-time-budget=10000 --dump-dom http://localhost:8000/tests/test.html
+  ```
+
+- 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
+
+## 라이선스
+
+- **문제 데이터** (`web/data/*.json`): JMdict·KANJIDIC2(© EDRDG, CC BY-SA 4.0)와 JLPT 단어 목록(Jonathan Waller의 JLPT Resources, CC BY → stephenmk/yomitan-jlpt-vocab, CC BY-SA 4.0)을 가공·변형하여 만든 2차 저작물로, **CC BY-SA 4.0**으로 배포합니다. 자세한 출처와 변경 내용은 [`web/data/LICENSE.txt`](web/data/LICENSE.txt)에 있습니다. 원본 데이터 기준일: 2026-11-26.
+- 게임 안의 **크레딧** 화면에도 같은 출처가 표시됩니다.
+- JLPT 공식 단어 목록은 존재하지 않으며, 구역 구분(JLPT 급수, 한자검정 급수)은 근사치입니다.
