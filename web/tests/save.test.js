@@ -46,3 +46,26 @@ test('resume mid-battle', () => sandbox(() => {
   assertEq(l.battle.question.itemId, 'q42'); assertEq(l, r);
   clearRun(); assertEq(loadRun(), null);
 }));
+
+// ---- Task 8: type validation ----
+test('loadRun rejects wrong-typed arrays and numbers', () => sandbox(() => {
+  const good = startFloor(newRun('adventurer', 1, defaultMeta(), 5));
+  const bads = [
+    { items: 'potion' }, { wrongThisRun: null }, { zonesClearedThisRun: {} },
+    { zone: '1' }, { floor: NaN }, { level: null }, { rngState: 'x' }, { zone: Infinity },
+  ];
+  for (const b of bads) {
+    localStorage.setItem(KR, JSON.stringify({ ...good, ...b }));
+    assertEq(loadRun(), null, JSON.stringify(b));
+  }
+  const noRng = { ...good }; delete noRng.rngState;
+  localStorage.setItem(KR, JSON.stringify(noRng)); assertEq(loadRun(), null, 'missing rngState');
+  saveRun(good); assertEq(loadRun(), good);
+}));
+test('loadMeta coerces wrong-typed fields to defaults', () => sandbox(() => {
+  const d = defaultMeta();
+  localStorage.setItem(KM, JSON.stringify({ version: 1, totalExp: 'lots', points: 7, unlockedZones: 3, clearedZones: [1], unlocks: {}, wrongNotes: [], placementDone: 'yes' }));
+  assertEq(loadMeta(), { ...d, points: 7, clearedZones: [1] });
+  localStorage.setItem(KM, JSON.stringify({ version: 1, wrongNotes: null, unlockedZones: [] }));
+  assertEq(loadMeta(), d, 'null object and empty zones -> default');
+}));

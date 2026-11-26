@@ -3,7 +3,7 @@ import { B } from '../js/balance.js';
 import { getItem } from '../js/items.js';
 import { setQuestion } from '../js/combat.js';
 import { defaultMeta, recordAnswer, onZoneCleared, applyPlacement, endRun, buyUnlock, META_UNLOCKS } from '../js/meta.js';
-import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun } from '../js/run.js';
+import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun } from '../js/run.js';
 
 const meta = () => defaultMeta();
 
@@ -124,4 +124,65 @@ test('applyPlacement', () => {
   assertEq(applyPlacement(meta(), 3).unlockedZones, [0, 1, 2, 3]);
   assertEq(applyPlacement(meta(), 9).unlockedZones, [0, 1, 2, 3, 4, 5, 6]);
   assertEq(applyPlacement(meta(), 0).placementDone, true);
+});
+
+// ---- Task 8 additions: nextQuestion, useHintInRun, status guards ----
+const fakeZone = (n) => ({ zone: 0, items: Array.from({ length: n }, (_, i) => ({ id: `z${i}`, type: 'kana', prompt: `p${i}`, answer: `a${i}`, distractors: [`x${i}`, `y${i}`, `w${i}`, `v${i}`], gloss: '' })) });
+
+test('nextQuestion sets a question from the zone and advances rng', () => {
+  const zd = fakeZone(30);
+  const r0 = startFloor(newRun('adventurer', 0, meta(), 3));
+  const r = nextQuestion(r0, zd, {});
+  const q = r.battle.question;
+  const item = zd.items.find(i => i.id === q.itemId);
+  assert(item, 'itemId from zone');
+  assertEq(q.choices.length, 4); assertEq(q.choices[q.answerIndex], item.answer);
+  assert(!q.choices.includes(null), 'no removed choices');
+  assert(r.rngState !== r0.rngState, 'rng advanced');
+  assertEq(r.recentIds, [item.id]);
+  assertEq(nextQuestion(r0, zd, {}), r, 'deterministic');
+  assertEq(JSON.parse(JSON.stringify(r)), r);
+});
+test('nextQuestion avoids recent repeats and caps recentIds at 20', () => {
+  const zd = fakeZone(25);
+  let r = startFloor(newRun('adventurer', 0, meta(), 11));
+  const seen = [];
+  for (let k = 0; k < 21; k++) { r = nextQuestion(r, zd, {}); seen.push(r.battle.question.itemId); }
+  assertEq(new Set(seen).size, 21, 'no repeat within 21 picks of 25');
+  assertEq(r.recentIds.length, 20); assertEq(r.recentIds[19], seen[20]);
+});
+test('nextQuestion honours explicit recentIds and is a no-op without a battle', () => {
+  const zd = fakeZone(3);
+  const r0 = startFloor(newRun('adventurer', 0, meta(), 5));
+  for (let s = 0; s < 10; s++) {
+    const r = nextQuestion({ ...r0, rngState: s }, zd, {}, ['z0', 'z1']);
+    assertEq(r.battle.question.itemId, 'z2');
+  }
+  const nb = newRun('adventurer', 0, meta(), 5);
+  assertEq(nextQuestion(nb, zd, {}), nb);
+});
+test('useHintInRun removes one wrong choice and spends a hint', () => {
+  let r = nextQuestion(startFloor(newRun('adventurer', 0, meta(), 2)), fakeZone(10), {});
+  const h = useHintInRun(r);
+  assertEq(h.battle.question.choices.filter(c => c === null).length, 1);
+  assertEq(h.battle.question.choices[h.battle.question.answerIndex], r.battle.question.choices[r.battle.question.answerIndex]);
+  assertEq(h.player.hintsLeft, 0); assertEq(h.player, h.battle.player);
+  assert(h.rngState !== r.rngState);
+  assertEq(useHintInRun(h), h, 'no hints left: unchanged');
+});
+test('afterBattle is a no-op unless in a live battle', () => {
+  const r = afterBattle(startFloor(newRun('adventurer', 0, meta(), 1)), true);
+  assertEq(r.status, 'reward');
+  assertEq(afterBattle(r, true), r, 'second win does not re-roll');
+  assertEq(afterBattle(r, false), r, 'cannot die on reward screen');
+  const nb = newRun('adventurer', 0, meta(), 1);
+  assertEq(afterBattle(nb, true), nb, 'no battle -> no-op');
+});
+test('chooseReward throws unless status is reward', () => {
+  let r = afterBattle(startFloor(newRun('adventurer', 0, meta(), 1)), true);
+  const next = chooseReward(r, null);
+  assertEq(next.floor, 2);
+  let threw = false;
+  try { chooseReward(next, null); } catch (e) { threw = true; }
+  assert(threw, 'double choose must throw');
 });

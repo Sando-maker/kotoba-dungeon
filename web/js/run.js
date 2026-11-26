@@ -2,7 +2,8 @@
 import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
 import { rngFromState } from './rng.js';
-import { makeEnemy, startBattle, useTool } from './combat.js';
+import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
+import { pickItem, buildChoices } from './question.js';
 import { getItem, rollRewards } from './items.js';
 import { META_UNLOCKS } from './meta.js';
 
@@ -67,7 +68,9 @@ export function onAnswered(run, { battle, result }, item) {
   return r;
 }
 
+// Guarded: only a live battle can end (double clicks must not re-roll rewards).
 export function afterBattle(run, won) {
+  if (run.status !== 'battle' || !run.battle) return run;
   if (!won) return { ...run, status: 'dead', battle: null };
   const boss = run.floor === B.floorsPerZone;
   const out = withRng(run, (rng) => ({
@@ -80,6 +83,7 @@ export function afterBattle(run, won) {
 }
 
 export function chooseReward(run, itemId) {
+  if (run.status !== 'reward') throw new Error(`chooseReward: status is ${run.status}, not reward`);
   if (itemId !== null && !(run.pendingRewards || []).includes(itemId)) throw new Error(`not an offered reward: ${itemId}`);
   const ch = CHARACTERS[run.character];
   const r = {
@@ -97,4 +101,24 @@ export function useToolInRun(run, itemId) {
   if (!item || item.kind !== 'tool' || idx < 0 || !run.battle) return run;
   const out = withRng(run, (rng) => ({ battle: useTool(run.battle, itemId, rng) }));
   return { ...run, ...out, items: run.items.filter((_, i) => i !== idx), player: out.battle.player };
+}
+
+const RECENT_MAX = 20;
+// Pick the next question for the current battle; avoids the last RECENT_MAX items (run.recentIds + recentIds).
+export function nextQuestion(run, zoneData, wrongNotes, recentIds = []) {
+  if (!run.battle) return run;
+  const prev = Array.isArray(run.recentIds) ? run.recentIds : [];
+  const exclude = new Set([...prev, ...recentIds]);
+  const out = withRng(run, (rng) => {
+    const item = pickItem(zoneData, rng, wrongNotes || {}, exclude);
+    return { item, q: buildChoices(item, rng, 0) };
+  });
+  const battle = setQuestion(run.battle, out.item.id, out.q);
+  return { ...run, battle, rngState: out.rngState, recentIds: [...prev, out.item.id].slice(-RECENT_MAX) };
+}
+
+export function useHintInRun(run) {
+  if (!run.battle || !run.battle.question || !(run.battle.player.hintsLeft > 0)) return run;
+  const out = withRng(run, (rng) => ({ battle: useHint(run.battle, rng) }));
+  return { ...run, ...out, player: out.battle.player };
 }
