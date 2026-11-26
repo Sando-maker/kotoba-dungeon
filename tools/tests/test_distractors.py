@@ -1,0 +1,172 @@
+import random
+import unittest
+
+from tools.distractors import (
+    reading_mutations, reading_distractors, writing_distractors,
+    kanji_reading_distractors, yoji_blank, is_well_formed_reading,
+)
+
+SMALL = "ゃゅょっぁぃぅぇぉ"
+VOWELS = "あいうえお"
+I_ROW = "きしちにひみりぎじぢびぴ"
+
+
+def violations(s):
+    bad = []
+    if not s or s[0] in SMALL or s[0] == "ん":
+        bad.append("start")
+    if s.endswith("っ"):
+        bad.append("end-small-tsu")
+    for i, c in enumerate(s):
+        nxt = s[i + 1] if i + 1 < len(s) else ""
+        if c == "っ" and nxt and (nxt in VOWELS or nxt in "んっ"):
+            bad.append("tsu-before-" + nxt)
+        if c in "ゃゅょ" and (i == 0 or s[i - 1] not in I_ROW):
+            bad.append("youon")
+    return bad
+
+
+class MutationTest(unittest.TestCase):
+    def test_mutations_examples(self):
+        m = reading_mutations("かんぺき")
+        self.assertIn("がんぺき", m)
+        self.assertIn("かんべき", m)
+        self.assertNotIn("かんぺき", m)
+
+    def test_mutations_well_formed(self):
+        for r in ["きょう", "がっこう", "しんぶん", "ちゃ", "いちにち", "かんぺき",
+                  "すいこう", "こそく", "ゆうつ", "そご", "りょこう", "しゅっぱつ"]:
+            ms = reading_mutations(r)
+            self.assertEqual(len(ms), len(set(ms)))
+            self.assertNotIn(r, ms)
+            for x in ms:
+                self.assertEqual(violations(x), [], (r, x))
+                self.assertTrue(is_well_formed_reading(x))
+
+    def test_mutation_rules(self):
+        m = reading_mutations("きょう")
+        self.assertIn("きょ", m)       # delete long vowel
+        self.assertIn("ぎょう", m)     # voicing via base
+        self.assertIn("きよう", m)     # small -> large
+        m = reading_mutations("がくこう")
+        self.assertIn("がくっこう", m)  # tsu insertion before k-row
+        self.assertIn("がくこ", m)
+        m = reading_mutations("がっこう")
+        self.assertIn("がこう", m)     # tsu deletion
+        m = reading_mutations("せんせい")
+        self.assertIn("せんせ", m)     # delete い after e-row
+        m = reading_mutations("かんぺき")
+        self.assertIn("かんぺいき", m)  # insert い after e-row
+        m = reading_mutations("こそく")
+        self.assertIn("こうそく", m)    # insert う after o-row
+        self.assertIn("きよ", reading_mutations("きょ"))
+        self.assertIn("きょ", reading_mutations("きよ"))
+
+
+class DistractorTest(unittest.TestCase):
+    def test_distractors_exclude_all_valid_readings(self):
+        valid = {"いちにち", "ついたち", "いちじつ"}
+        pool = ["ついたち", "いちじつ", "いちにち", "いちねん", "にちにち", "ひとひと", "いっにち"]
+        out = reading_distractors("いちにち", valid, pool, random.Random(1))
+        self.assertNotIn("ついたち", out)
+        self.assertNotIn("いちじつ", out)
+        self.assertNotIn("いちにち", out)
+
+    def test_choices_unique(self):
+        pool = ["かんべき", "かんぺき", "がんぺき", "かんぺい", "かんき", "かんぺき"]
+        out = reading_distractors("かんぺき", {"かんぺき"}, pool, random.Random(1))
+        self.assertEqual(len(out), len(set(out)))
+        self.assertNotIn("かんぺき", out)
+        self.assertLessEqual(len(out), 8)
+        self.assertGreaterEqual(len(out), 3)
+
+    def test_pool_fill_prefers_same_first_kana(self):
+        pool = ["あいうえ", "いぬ", "ぬる", "ぬの", "さかなや", "のの"]
+        out = reading_distractors("ぬ", {"ぬ"}, pool, random.Random(1))  # no mutations
+        self.assertEqual(set(out[:2]), {"ぬる", "ぬの"})
+        self.assertEqual(set(out[2:]), {"いぬ", "のの"})
+        self.assertNotIn("あいうえ", out)  # length differs by more than 1
+
+    def test_pool_ignores_non_hiragana(self):
+        pool = ["ぬカ", "ぬー", "ぬる", "ぬの", "ぬに"]
+        out = reading_distractors("ぬ", {"ぬ"}, pool, random.Random(1))
+        self.assertEqual(set(out), {"ぬる", "ぬの", "ぬに"})
+
+    def test_items_with_few_distractors_dropped(self):
+        self.assertEqual(reading_distractors("あ", {"あ"}, ["い", "う"], random.Random(1)), [])
+        self.assertEqual(
+            writing_distractors("日本", "にほん", {"にち": ["日", "壱"], "ほん": ["本"]},
+                                set(), random.Random(1)), [])
+        k = {"literal": "a", "on": ["あ"], "kun": []}
+        same = [{"literal": "b", "on": ["い"], "kun": ["ろ"]}]
+        self.assertEqual(kanji_reading_distractors(k, same, random.Random(1), "on"), [])
+
+    def test_writing_excludes_real_words(self):
+        kby = {"すい": ["推", "水", "垂", "炊", "吹"], "こう": ["敲", "高", "校"]}
+        on_by = {"推": ["すい"], "敲": ["こう"], "水": ["すい"], "垂": ["すい"],
+                 "炊": ["すい"], "吹": ["すい"], "高": ["こう"], "校": ["こう"]}
+        allk = {"水敲", "推高"}
+        out = writing_distractors("推敲", "すいこう", kby, allk, random.Random(1), on_by)
+        self.assertNotIn("水敲", out)
+        self.assertNotIn("推高", out)
+        self.assertNotIn("推敲", out)
+        self.assertIn("垂敲", out)
+        self.assertIn("推校", out)
+        self.assertEqual(len(out), len(set(out)))
+
+    def test_writing_derives_reverse_map(self):
+        kby = {"すい": ["推", "水", "垂", "炊"], "こう": ["敲", "高"]}
+        out = writing_distractors("推敲", "すいこう", kby, set(), random.Random(1))
+        self.assertEqual(set(out), {"水敲", "垂敲", "炊敲", "推高"})
+
+    def test_kanji_reading_distractors(self):
+        k = {"literal": "a", "on": ["あ"], "kun": ["いろ"]}
+        same = [{"literal": "b", "on": ["あ", "い"], "kun": ["いろ", "は"]},
+                {"literal": "c", "on": ["う", "え"], "kun": ["に", "ほ"]},
+                {"literal": "d", "on": ["お"], "kun": []}]
+        on = kanji_reading_distractors(k, same, random.Random(1), "on")
+        self.assertEqual(set(on), {"い", "う", "え", "お"})
+        kun = kanji_reading_distractors(k, same, random.Random(1), "kun")
+        self.assertEqual(set(kun), {"は", "に", "ほ"})
+        # excludes the other kind's readings of k too
+        k2 = {"literal": "a", "on": ["あ"], "kun": ["に", "は"]}
+        kun = kanji_reading_distractors(k2, same, random.Random(1), "kun")
+        self.assertEqual(kun, [])
+        k3 = {"literal": "a", "on": ["い", "う"], "kun": []}
+        on = kanji_reading_distractors(k3, same, random.Random(1), "on")
+        self.assertEqual(set(on), {"あ", "え", "お"})
+
+    def test_yoji_blank_excludes_other_yoji(self):
+        kby = {"いち": ["一", "壱", "市", "位", "易"]}
+        allyoji = {"壱二三四", "一期一会"}
+        for seed in range(20):
+            r = yoji_blank("一二三四", kby, allyoji, random.Random(seed))
+            self.assertEqual(r[0], "○二三四")
+            self.assertEqual(r[1], "一")
+            self.assertNotIn("壱", r[2])
+            self.assertEqual(set(r[2]), {"市", "位", "易"})
+        self.assertIsNone(yoji_blank("一二三四", {"いち": ["一", "壱", "市"]}, set(),
+                                     random.Random(1)))
+
+    def test_deterministic(self):
+        pool = ["かんべき", "かんき", "かんぺい", "かんたん", "かんじ", "かんこう", "かみなり"]
+        a = reading_distractors("かんぺき", {"かんぺき"}, pool, random.Random(1))
+        b = reading_distractors("かんぺき", {"かんぺき"}, pool, random.Random(1))
+        self.assertEqual(a, b)
+        kby = {"すい": ["推", "水", "垂", "炊", "吹"], "こう": ["敲", "高", "校", "港"]}
+        a = writing_distractors("推敲", "すいこう", kby, set(), random.Random(1))
+        b = writing_distractors("推敲", "すいこう", kby, set(), random.Random(1))
+        self.assertEqual(a, b)
+        a = yoji_blank("推敲", kby, set(), random.Random(1))
+        b = yoji_blank("推敲", kby, set(), random.Random(1))
+        self.assertEqual(a, b)
+        k = {"literal": "a", "on": [], "kun": []}
+        same = [{"literal": "b", "on": ["い", "う", "え", "お", "か"], "kun": []}]
+        a = kanji_reading_distractors(k, same, random.Random(1), "on")
+        b = kanji_reading_distractors(k, same, random.Random(1), "on")
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

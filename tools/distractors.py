@@ -1,0 +1,185 @@
+"""Wrong-answer (distractor) generation.
+
+Anti-goal #1: never offer a wrong answer that is actually valid. Every function
+excludes the answer and everything the caller says is valid, dedupes, caps at
+MAX_DISTRACTORS, and returns [] (None for yoji_blank) when fewer than MIN_DISTRACTORS
+remain. All output is deterministic for a given random.Random state: candidates are
+generated in a stable order (never set iteration order) before shuffling/sampling.
+"""
+
+MAX_DISTRACTORS = 8
+MIN_DISTRACTORS = 3
+
+_SMALL_START = set("ゃゅょっぁぃぅぇぉ")
+_VOWELS = set("あいうえお")
+_I_ROW = set("きしちにひみりぎじぢびぴ")
+_O_ROW = set("おこそとのほもよろをごぞどぼぽ")
+_E_ROW = set("えけせてねへめれげぜでべぺ")
+_TSU_BEFORE = set("かきくけこさしすせそたちつてとぱぴぷぺぽ")
+
+_VOICING_GROUPS = [
+    "かが", "きぎ", "くぐ", "けげ", "こご",
+    "さざ", "しじ", "すず", "せぜ", "そぞ",
+    "ただ", "ちぢ", "つづ", "てで", "とど",
+    "はばぱ", "ひびぴ", "ふぶぷ", "へべぺ", "ほぼぽ",
+]
+_VOICING = {}
+for _g in _VOICING_GROUPS:
+    for _c in _g:
+        _VOICING[_c] = [x for x in _g if x != _c]
+
+_SMALL_LARGE = {"ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "や": "ゃ", "ゆ": "ゅ", "よ": "ょ"}
+
+
+def is_well_formed_reading(s):
+    """Hiragana reading sanity: no bad start/end, no impossible っ / small-ya use."""
+    if not s or s[0] in _SMALL_START or s[0] == "ん":
+        return False
+    if s[-1] == "っ":
+        return False
+    for i, c in enumerate(s):
+        if c == "っ" and s[i + 1] in "あいうえおんっ":
+            return False
+        if c in "ゃゅょ" and (i == 0 or s[i - 1] not in _I_ROW):
+            return False
+    return True
+
+
+def reading_mutations(reading):
+    """Plausible-looking misreadings, one change each, stable order, deduped.
+
+    Rules: voicing toggles, long-vowel insert/delete (う after o-row/ょ/ゅ,
+    い after e-row), っ insert (before k/s/t/p-row) / delete, small<->large ゃゅょ
+    after i-row kana. Only well-formed results are kept; the input is excluded.
+    """
+    out = []
+    n = len(reading)
+    for i, c in enumerate(reading):
+        for v in _VOICING.get(c, ()):
+            out.append(reading[:i] + v + reading[i + 1:])
+        if c in _SMALL_LARGE and i > 0 and reading[i - 1] in _I_ROW:
+            out.append(reading[:i] + _SMALL_LARGE[c] + reading[i + 1:])
+        if c == "っ":
+            out.append(reading[:i] + reading[i + 1:])
+        nxt = reading[i + 1] if i + 1 < n else ""
+        if c in _O_ROW or c in "ょゅ":
+            if nxt == "う":
+                out.append(reading[:i + 1] + reading[i + 2:])
+            else:
+                out.append(reading[:i + 1] + "う" + reading[i + 1:])
+        if c in _E_ROW:
+            if nxt == "い":
+                out.append(reading[:i + 1] + reading[i + 2:])
+            else:
+                out.append(reading[:i + 1] + "い" + reading[i + 1:])
+        if i > 0 and c in _TSU_BEFORE and reading[i - 1] != "っ":
+            out.append(reading[:i] + "っ" + reading[i:])
+    seen = set()
+    result = []
+    for m in out:
+        if m != reading and m not in seen and is_well_formed_reading(m):
+            seen.add(m)
+            result.append(m)
+    return result
+
+
+def _dedupe(items):
+    return list(dict.fromkeys(items))
+
+
+def reading_distractors(answer, valid, pool, rng):
+    """Mutations first (shuffled), then pool fill: same length +-1 and same first
+    kana, then any same length +-1. Never returns answer or anything in `valid`."""
+    banned = set(valid) | {answer}
+    muts = [m for m in reading_mutations(answer) if m not in banned]
+    rng.shuffle(muts)
+    out = muts[:MAX_DISTRACTORS]
+    if len(out) < MAX_DISTRACTORS:
+        taken = banned | set(out)
+        near = [p for p in _dedupe(pool)
+                if p not in taken and abs(len(p) - len(answer)) <= 1
+                and all("ぁ" <= c <= "ゖ" for c in p)]  # hiragana only
+        same_first = [p for p in near if p[:1] == answer[:1]]
+        rest = [p for p in near if p[:1] != answer[:1]]
+        rng.shuffle(same_first)
+        rng.shuffle(rest)
+        out += (same_first + rest)[:MAX_DISTRACTORS - len(out)]
+    return out if len(out) >= MIN_DISTRACTORS else []
+
+
+def _reverse_map(kanji_by_on):
+    rev = {}
+    for on in sorted(kanji_by_on):
+        for k in kanji_by_on[on]:
+            if on not in rev.setdefault(k, []):
+                rev[k].append(on)
+    return rev
+
+
+def _substitutes(ch, kanji_by_on, on_by_kanji):
+    """Other kanji sharing any on-reading with ch, sorted (stable)."""
+    found = set()
+    for on in on_by_kanji.get(ch, ()):
+        found.update(kanji_by_on.get(on, ()))
+    found.discard(ch)
+    return sorted(found)
+
+
+def writing_distractors(keb, reading, kanji_by_on, all_kebs, rng, on_by_kanji=None):
+    """Replace one kanji of `keb` with another kanji sharing an on-reading.
+
+    `kanji_by_on` maps on-reading -> [kanji]. `on_by_kanji` (kanji -> [on]) is
+    optional; when omitted it is derived by reversing `kanji_by_on`. Results found
+    in `all_kebs` (real words, possibly valid homophones) and keb itself are
+    excluded. `reading` is currently unused.
+    """
+    if on_by_kanji is None:
+        on_by_kanji = _reverse_map(kanji_by_on)
+    cands = []
+    for i, ch in enumerate(keb):
+        for s in _substitutes(ch, kanji_by_on, on_by_kanji):
+            w = keb[:i] + s + keb[i + 1:]
+            if w != keb and w not in all_kebs:
+                cands.append(w)
+    cands = _dedupe(cands)
+    rng.shuffle(cands)
+    cands = cands[:MAX_DISTRACTORS]
+    return cands if len(cands) >= MIN_DISTRACTORS else []
+
+
+def kanji_reading_distractors(k, same_radical, rng, kind):
+    """Readings of `kind` ("on"/"kun") taken from same-radical kanji, excluding
+    every on AND kun reading of k. [] if fewer than 3 remain."""
+    banned = set(k["on"]) | set(k["kun"])
+    cands = []
+    for other in same_radical:
+        if other["literal"] == k["literal"]:
+            continue
+        cands.extend(r for r in other[kind] if r not in banned)
+    cands = _dedupe(cands)
+    rng.shuffle(cands)
+    cands = cands[:MAX_DISTRACTORS]
+    return cands if len(cands) >= MIN_DISTRACTORS else []
+
+
+def yoji_blank(keb, kanji_by_on, all_yoji, rng, on_by_kanji=None):
+    """Blank one kanji of a four-character idiom.
+
+    Returns (prompt, answer, distractors) or None. Distractors share an on-reading
+    with the answer; any that would form another real idiom in `all_yoji` are
+    excluded. Positions with fewer than 3 valid substitutes are not eligible.
+    """
+    if on_by_kanji is None:
+        on_by_kanji = _reverse_map(kanji_by_on)
+    options = []
+    for i, ch in enumerate(keb):
+        subs = [s for s in _substitutes(ch, kanji_by_on, on_by_kanji)
+                if keb[:i] + s + keb[i + 1:] not in all_yoji]
+        if len(subs) >= MIN_DISTRACTORS:
+            options.append((i, subs))
+    if not options:
+        return None
+    i, subs = options[rng.randrange(len(options))]
+    subs = list(subs)
+    rng.shuffle(subs)
+    return keb[:i] + "○" + keb[i + 1:], keb[i], subs[:MAX_DISTRACTORS]
