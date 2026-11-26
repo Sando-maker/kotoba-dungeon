@@ -1,7 +1,7 @@
 import { test, assert, assertEq } from './harness.js';
 import { makeRng, rngFromState } from '../js/rng.js';
 import { B } from '../js/balance.js';
-import { pickItem, buildChoices, loadZone } from '../js/question.js';
+import { pickItem, buildChoices, loadZone, totalDistances } from '../js/question.js';
 
 const item = { id: 'a', answer: 'A', distractors: ['b', 'c', 'd', 'e', 'f'] };
 
@@ -45,13 +45,36 @@ test('buildChoices dedupes duplicates', () => {
   const { choices } = buildChoices(dup, makeRng(9));
   assertEq(new Set(choices).size, 4);
 });
-test('pickItem weights wrong notes', () => {
+test('pickItem draws a noted item with fixed chance', () => {
   const items = Array.from({ length: 10 }, (_, i) => ({ id: 'i' + i }));
   const r = makeRng(11);
   let hit = 0;
   for (let i = 0; i < 1000; i++) if (pickItem({ items }, r, { i0: 1 }).id === 'i0') hit++;
-  // expected ~ 3/12 = 25% vs 10% uniform
+  // B.wrongNoteChance = 0.25 (vs 10% uniform)
   assert(hit > 190 && hit < 320, 'hit=' + hit);
+});
+test('pickItem wrong-note share holds in a 4000-item zone', () => {
+  assertEq(B.wrongNoteChance, 0.25);
+  const items = Array.from({ length: 4000 }, (_, i) => ({ id: 'i' + i }));
+  const notes = {};
+  for (let i = 0; i < 10; i++) notes['i' + i * 397] = 1 + (i % 2);
+  notes.i5 = 0; // cleared notes don't count
+  const r = makeRng(21);
+  const N = 2000;
+  let noted = 0, cleared = 0;
+  for (let i = 0; i < N; i++) {
+    const id = pickItem({ items }, r, notes).id;
+    if (notes[id] > 0) noted++;
+    if (id === 'i5') cleared++;
+  }
+  assert(noted / N >= 0.18 && noted / N <= 0.32, 'noted share=' + noted / N);
+  assert(cleared < 5, 'cleared=' + cleared);
+});
+test('pickItem: excluded notes are not drawn; all-noted zone still works', () => {
+  const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const r = makeRng(4);
+  for (let i = 0; i < 100; i++) assert(pickItem({ items }, r, { a: 1 }, new Set(['a'])).id !== 'a');
+  for (let i = 0; i < 50; i++) assert(['a', 'b', 'c'].includes(pickItem({ items }, r, { a: 1, b: 1, c: 1 }).id));
 });
 test('pickItem excludeIds', () => {
   const items = [{ id: 'x' }, { id: 'y' }];
@@ -63,6 +86,57 @@ test('loadZone over HTTP', async () => {
   const z = await loadZone(0);
   assert(z.items.length > 0);
   assert((await loadZone(0)) === z, 'cached');
+});
+test('loadZone shares the in-flight request', async () => {
+  const a = loadZone(3), b = loadZone(3);
+  assert(a === b, 'same promise');
+  assert((await a) === (await b));
+});
+
+// The "centroid" guess: pick the choice with the smallest total edit distance to the
+// others (ties split evenly). Returns the probability that this guess hits the answer.
+function centroidHit(choices, answerIndex) {
+  const T = totalDistances(choices);
+  const m = Math.min(...T);
+  const mins = T.map((t, i) => (t === m ? i : -1)).filter(i => i >= 0);
+  return mins.includes(answerIndex) ? 1 / mins.length : 0;
+}
+test('buildChoices: centroid heuristic does not find a mutation answer', () => {
+  // Mutation pool: single edits of the answer, several sharing a position (a random
+  // triple almost always leaves the answer as the unique centroid).
+  const mut = { id: 'm', type: 'reading', answer: 'はかせ',
+    distractors: ['はがせ', 'はかぜ', 'はっかせ', 'ばかせ', 'はかせい', 'ぱかせ', 'はあかせ', 'ほかせ'] };
+  const wr = { id: 'w', type: 'writing', answer: '寒い', distractors: ['韓い', '漢い', '観い', '喚い', '官い', '干い', '簡い', '環い'] };
+  for (const it of [mut, wr]) {
+    let hit = 0;
+    const N = 400;
+    for (let s = 0; s < N; s++) {
+      const { choices, answerIndex } = buildChoices(it, makeRng(s + 1));
+      assertEq(new Set(choices).size, 4);
+      hit += centroidHit(choices, answerIndex);
+    }
+    assert(hit / N <= 0.40, `${it.id}: centroid rate ${hit / N}`);
+  }
+});
+test('buildChoices: okurigana tell avoided when possible', () => {
+  const kun = { id: 'k', type: 'kanji_kun', answer: 'う（る）', distractors: ['か（う）', 'ひとつ', 'さかん', 'と（る）', 'こえ', 'み（る）', 'こわ', 'さむらい'] };
+  for (let s = 0; s < 50; s++) {
+    const { choices } = buildChoices(kun, makeRng(s));
+    assert(choices.every(c => c.includes('（')), choices.join(','));
+  }
+});
+test('buildChoices: zone 6 centroid guess rate <= 0.40 (reading+writing)', async () => {
+  const z = await loadZone(6);
+  const pool = z.items.filter(i => i.type === 'reading' || i.type === 'writing');
+  const r = makeRng(606);
+  const N = 300;
+  let hit = 0;
+  for (let n = 0; n < N; n++) {
+    const it = pool[r.int(pool.length)];
+    const { choices, answerIndex } = buildChoices(it, r);
+    hit += centroidHit(choices, answerIndex);
+  }
+  assert(hit / N <= 0.40, 'zone 6 centroid rate ' + (hit / N).toFixed(3));
 });
 test('balance enemy ranges per zone', () => {
   for (let z = 0; z <= 7; z++) {

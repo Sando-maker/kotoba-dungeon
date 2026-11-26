@@ -1,5 +1,6 @@
 import { B } from '../balance.js';
 import { getItem } from '../items.js';
+import { floorHealAmount } from '../run.js';
 import { h, zoneLabel, KIND_ICON, KIND_NAME } from '../uikit.js';
 
 export function render(root, state, actions) {
@@ -29,7 +30,9 @@ export function render(root, state, actions) {
       h('div', { class: 'reward-burst', 'aria-hidden': 'true' }, boss ? '👑' : '🎁'),
       h('h2', {}, boss ? `${zoneLabel(run.zone)} 클리어!` : `${run.floor}층 돌파!`),
       h('p', { class: 'note' }, `보상을 하나 고르세요 · ${nextText}`),
-      h('p', { class: 'reward-status' }, `❤️ ${run.player.hp} / ${run.player.maxHp} · Lv ${run.level} · 💰 ${run.gold}`)),
+      h('p', { class: 'reward-status' }, `❤️ ${run.player.hp} / ${run.player.maxHp} · Lv ${run.level}`),
+      boss && run.zone >= 7 ? null : h('p', { class: 'reward-heal' }, `💚 다음 층으로 가며 체력 ${Math.round(B.floorHealPct * 100)}% 회복`,
+        floorHealAmount(run.player) > 0 ? ` (+${floorHealAmount(run.player)})` : ' (이미 가득)')),
     cards,
     h('button', { class: 'btn btn-ghost btn-full', onclick: () => actions.chooseReward(null) }, '건너뛰기'),
     owned.length ? h('section', { class: 'inventory' },

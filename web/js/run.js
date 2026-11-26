@@ -21,7 +21,7 @@ export function newRun(characterId, startZone, meta, seed) {
   const level = 1 + startZone * B.startLevelBonusPerZone;
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   return {
-    character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
+    character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0, // gold: unused, kept for save compatibility
     player: { hp: maxHp, maxHp, atk: B.baseAtk + (level - 1) * B.atkPerLevel + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor },
     items: owned.filter(u => u.effect.startItem).map(u => u.effect.startItem),
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
@@ -59,7 +59,6 @@ export function onAnswered(run, { battle, result }, item) {
   let r = { ...run, battle, player: battle.player };
   if (result.correct) {
     r = gainExp(r, B.expPerCorrect(r.zone) * result.expMul);
-    r = { ...r, gold: r.gold + B.goldPerCorrect(r.zone) };
   } else if (item && !r.wrongThisRun.includes(item.id)) {
     r = { ...r, wrongThisRun: [...r.wrongThisRun, item.id] };
   }
@@ -82,13 +81,17 @@ export function afterBattle(run, won) {
   };
 }
 
+// HP restored when leaving a reward screen (chosen or skipped).
+export const floorHealAmount = (player) => Math.min(Math.round(player.maxHp * B.floorHealPct), Math.max(0, player.maxHp - player.hp));
+
 export function chooseReward(run, itemId) {
   if (run.status !== 'reward') throw new Error(`chooseReward: status is ${run.status}, not reward`);
   if (itemId !== null && !(run.pendingRewards || []).includes(itemId)) throw new Error(`not an offered reward: ${itemId}`);
   const ch = CHARACTERS[run.character];
+  const hp = run.player.hp + floorHealAmount(run.player);
   const r = {
     ...run, items: itemId === null ? run.items : [...run.items, itemId], pendingRewards: null, battle: null,
-    player: { ...run.player, hintsLeft: ch.hintsPerFloor }, status: 'battle',
+    player: { ...run.player, hp, hintsLeft: ch.hintsPerFloor }, status: 'battle',
   };
   if (run.floor < B.floorsPerZone) return { ...r, floor: run.floor + 1 };
   if (run.zone >= 7) return { ...r, status: 'cleared' };

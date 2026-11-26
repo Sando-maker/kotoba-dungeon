@@ -3,7 +3,7 @@ import { B } from '../js/balance.js';
 import { getItem } from '../js/items.js';
 import { setQuestion } from '../js/combat.js';
 import { defaultMeta, recordAnswer, onZoneCleared, applyPlacement, endRun, buyUnlock, META_UNLOCKS } from '../js/meta.js';
-import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun } from '../js/run.js';
+import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, floorHealAmount } from '../js/run.js';
 
 const meta = () => defaultMeta();
 
@@ -45,7 +45,7 @@ test('onAnswered rewards and wrong notes', () => {
   r = { ...r, battle: setQuestion(r.battle, 'q1', { choices: ['a', 'b'], answerIndex: 0 }) };
   const ok = { battle: { ...r.battle, question: null }, result: { correct: true, killed: false, died: false, expMul: 2 } };
   const r2 = onAnswered(r, ok, { id: 'q1' });
-  assertEq(r2.exp, 4); assertEq(r2.gold, 1); assertEq(r2.status, 'battle');
+  assertEq(r2.exp, 4); assertEq(r2.status, 'battle');
   const bad = { battle: r.battle, result: { correct: false, killed: false, died: false, expMul: 1 } };
   const r3 = onAnswered(onAnswered(r, bad, { id: 'q9' }), bad, { id: 'q9' });
   assertEq(r3.wrongThisRun, ['q9']);
@@ -185,4 +185,18 @@ test('chooseReward throws unless status is reward', () => {
   let threw = false;
   try { chooseReward(next, null); } catch (e) { threw = true; }
   assert(threw, 'double choose must throw');
+});
+test('leaving the reward screen heals 15% of max HP (capped)', () => {
+  let r = startFloor(newRun('adventurer', 2, meta(), 1)); // maxHp 60
+  const win = { battle: r.battle, result: { correct: true, killed: true, died: false, expMul: 0 } };
+  r = onAnswered(r, win, { id: 'q' });
+  assertEq(r.status, 'reward');
+  const max = r.player.maxHp;
+  const low = { ...r, player: { ...r.player, hp: 10 } };
+  assertEq(floorHealAmount(low.player), Math.round(max * 0.15));
+  assertEq(chooseReward(low, null).player.hp, 10 + Math.round(max * 0.15));
+  assertEq(chooseReward(low, low.pendingRewards[0]).player.hp, 10 + Math.round(max * 0.15));
+  const near = { ...r, player: { ...r.player, hp: max - 2 } };
+  assertEq(chooseReward(near, null).player.hp, max);
+  assertEq(floorHealAmount({ hp: max, maxHp: max }), 0);
 });
