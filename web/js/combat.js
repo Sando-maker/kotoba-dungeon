@@ -3,12 +3,12 @@ import { B } from './balance.js';
 import { getItem, removeWrongChoices } from './items.js';
 
 // name/emoji pools by zone tier (tier = min(2, floor(zone/2))).
-const MONSTERS = [
+export const MONSTERS = [
   [['슬라임', '🟢'], ['박쥐', '🦇'], ['쥐', '🐀'], ['버섯', '🍄']],
   [['고블린', '👺'], ['늑대', '🐺'], ['거미', '🕷️'], ['뱀', '🐍']],
   [['오거', '👹'], ['유령', '👻'], ['전갈', '🦂'], ['골렘', '🗿']],
 ];
-const BOSSES = [
+export const BOSSES = [
   [['킹 슬라임', '👑'], ['버섯 대왕', '🍄']],
   [['고블린 대장', '👺'], ['대왕 거미', '🕸️']],
   [['용', '🐉'], ['마왕', '😈']],

@@ -1,0 +1,71 @@
+// Sprite registry + renderer. Grids are drawn once to a canvas and cached as PNG data URLs;
+// elements scale them by an integer factor with image-rendering: pixelated.
+import { PALETTE, PALETTE_KEYS } from './palette.js';
+import { CHARACTER_SPRITES } from './characters.js';
+import { MONSTER_SPRITES } from './monsters.js';
+import { BOSS_SPRITES } from './bosses.js';
+import { h } from '../uikit.js';
+
+export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...BOSS_SPRITES };
+
+// Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.
+const ENEMY_KEYS = {
+  '슬라임': 'slime', '박쥐': 'bat', '쥐': 'rat', '버섯': 'mushroom',
+  '고블린': 'goblin', '늑대': 'wolf', '거미': 'spider', '뱀': 'snake',
+  '오거': 'ogre', '유령': 'ghost', '전갈': 'scorpion', '골렘': 'golem',
+  '킹 슬라임': 'king_slime', '버섯 대왕': 'mushroom_king',
+  '고블린 대장': 'goblin_chief', '대왕 거미': 'giant_spider',
+  '용': 'dragon', '마왕': 'demon_lord',
+};
+
+export function spriteKeyForCharacter(id) { return CHARACTER_SPRITES[id] ? id : 'adventurer'; }
+export function spriteKeyForEnemy(name) {
+  const key = Object.prototype.hasOwnProperty.call(ENEMY_KEYS, name) ? ENEMY_KEYS[name] : null;
+  return key && SPRITES[key] ? key : null;
+}
+
+const RGB = PALETTE.map(hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+const cache = new Map();
+
+export function spriteURL(key, frameName = 'idle', frameIndex = 0) {
+  const id = `${key}|${frameName}|${frameIndex}`;
+  if (cache.has(id)) return cache.get(id);
+  const s = SPRITES[key];
+  const rows = s && s.frames[frameName] && s.frames[frameName][frameIndex];
+  if (!rows) throw new Error(`no sprite frame ${id}`);
+  const canvas = document.createElement('canvas');
+  canvas.width = s.w;
+  canvas.height = s.h;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(s.w, s.h);
+  rows.forEach((row, y) => {
+    for (let x = 0; x < s.w; x++) {
+      const k = PALETTE_KEYS.indexOf(row[x]);
+      if (k < 0) continue; // '.' = transparent
+      const o = (y * s.w + x) * 4;
+      img.data[o] = RGB[k][0]; img.data[o + 1] = RGB[k][1]; img.data[o + 2] = RGB[k][2]; img.data[o + 3] = 255;
+    }
+  });
+  ctx.putImageData(img, 0, 0);
+  const url = canvas.toDataURL('image/png');
+  cache.set(id, url);
+  return url;
+}
+
+// <span class="sprite is-idle"> with stacked frames; CSS alternates the two idle frames.
+// Add class "is-attack" to show the attack frame (characters only). frame: 'attack' shows it statically.
+export function spriteEl(key, { frame = 'idle', scale = 3, className = '', label = null } = {}) {
+  const s = SPRITES[key];
+  if (!s) throw new Error(`no sprite ${key}`);
+  const n = Math.max(1, Math.round(scale));
+  const img = (name, i, cls) => h('img', { class: cls, src: spriteURL(key, name, i), alt: '', draggable: 'false', width: s.w * n, height: s.h * n });
+  const kids = [img('idle', 0, 'sprite-f1')];
+  if (s.frames.idle.length > 1) kids.push(img('idle', 1, 'sprite-f2'));
+  if (s.frames.attack) kids.push(img('attack', 0, 'sprite-attack'));
+  const mode = frame === 'attack' && s.frames.attack ? 'is-attack' : 'is-idle';
+  return h('span', {
+    class: `sprite ${mode} ${className}`.trim(), 'data-sprite': key,
+    role: label ? 'img' : null, 'aria-label': label, 'aria-hidden': label ? null : 'true',
+    style: { width: `${s.w * n}px`, height: `${s.h * n}px` },
+  }, kids);
+}

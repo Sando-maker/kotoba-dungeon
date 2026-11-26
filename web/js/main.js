@@ -20,8 +20,9 @@ import * as reward from './ui/reward.js';
 import * as result from './ui/result.js';
 import * as credits from './ui/credits.js';
 import * as metaShop from './ui/meta_shop.js';
+import * as sprites from './ui/sprites.js';
 
-const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop };
+const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites };
 const root = document.getElementById('app');
 const DEBUG = new URLSearchParams(location.search).get('debug');
 
@@ -379,7 +380,7 @@ async function debugBoot(screen) {
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
   if (screen === 'select') { state.sel = { character: 'skeleton', zone: 6 }; return go('select'); }
-  if (screen === 'credits' || screen === 'meta_shop') return go(screen);
+  if (screen === 'credits' || screen === 'meta_shop' || screen === 'sprites') return go(screen);
   if (screen === 'placement') {
     actions.startPlacement();
     return;

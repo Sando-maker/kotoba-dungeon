@@ -456,3 +456,26 @@ h2, h3 { margin: 0; }
   .auto-bar > span { animation-duration: 6s !important; }
   .fighter.dead .avatar { animation: none; opacity: .25; filter: grayscale(1); }
 }
+
+/* ---------- pixel sprites ---------- */
+.sprite { position: relative; display: inline-block; flex: none; line-height: 0; vertical-align: bottom; }
+.sprite > img { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: crisp-edges; image-rendering: pixelated; user-select: none; -webkit-user-drag: none; }
+.sprite > .sprite-f2, .sprite > .sprite-attack { visibility: hidden; }
+.sprite.is-idle > .sprite-f1 { animation: sprite-f1 1.1s step-end infinite; }
+.sprite.is-idle > .sprite-f2 { animation: sprite-f2 1.1s step-end infinite; }
+.sprite.is-attack > img { visibility: hidden; animation: none; }
+.sprite.is-attack > .sprite-attack { visibility: visible; }
+@keyframes sprite-f1 { 0% { visibility: visible; } 50% { visibility: hidden; } 100% { visibility: hidden; } }
+@keyframes sprite-f2 { 0% { visibility: hidden; } 50% { visibility: visible; } 100% { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) {
+  .sprite.is-idle > img { animation: none !important; }
+}
+
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(172px, 100%), 1fr)); gap: 12px; }
+.gallery-card { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 8px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+.gallery-sprites { display: flex; align-items: flex-end; justify-content: center; gap: 10px; flex-wrap: wrap; min-height: 96px; font-size: 3rem; }
+.gallery-card figcaption { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.gallery-meta { color: var(--faint); font-size: .75rem; }
+.gallery-f1 > img, .gallery-f2 > img { animation: none !important; visibility: hidden; }
+.gallery-f1 > .sprite-f1 { visibility: visible; }
+.gallery-f2 > .sprite-f2 { visibility: visible; }
