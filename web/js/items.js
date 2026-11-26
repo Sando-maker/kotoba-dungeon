@@ -64,16 +64,14 @@ export const ITEMS = [
 
 const BY_ID = new Map(ITEMS.map(i => [i.id, i]));
 export const getItem = (id) => BY_ID.get(id);
-
-const weight = (i) => (i.rarity === 'rare' ? 1 : 3);
-
-function weightedDraw(pool, rng) {
-  const total = pool.reduce((s, i) => s + weight(i), 0);
-  let r = rng.next() * total;
-  for (const i of pool) { r -= weight(i); if (r < 0) return i; }
-  return pool[pool.length - 1];
+// Rarity class first (P(rare)=0.25, i.e. common:rare 3:1), then uniform within the class; falls back if a class is empty.
+function classDraw(pool, rng) {
+  const rares = pool.filter(i => i.rarity === 'rare');
+  const commons = pool.filter(i => i.rarity !== 'rare');
+  const wantRare = rng.next() < 0.25;
+  const cls = (wantRare ? rares : commons).length ? (wantRare ? rares : commons) : (wantRare ? commons : rares);
+  return cls[rng.int(cls.length)];
 }
-
 // 3 distinct items; boss guarantees >=1 rare. ownedIds: non-tool items already owned are not offered.
 export function rollRewards(rng, { boss = false } = {}, ownedIds = []) {
   const owned = new Set(ownedIds);
@@ -84,8 +82,8 @@ export function rollRewards(rng, { boss = false } = {}, ownedIds = []) {
   const take = (item) => { picks.push(item); rest.splice(rest.indexOf(item), 1); };
   if (boss) {
     const rares = rest.filter(i => i.rarity === 'rare');
-    take(weightedDraw(rares.length ? rares : rest, rng));
+    take((rares.length ? rares : rest)[rng.int((rares.length ? rares : rest).length)]);
   }
-  while (picks.length < 3) take(weightedDraw(rest, rng));
+  while (picks.length < 3) take(classDraw(rest, rng));
   return rng.shuffle(picks);
 }

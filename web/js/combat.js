@@ -92,8 +92,8 @@ export function useTool(battle, itemId, rng) {
   return item.use(battle, rng);
 }
 
-export function useHint(battle) {
+export function useHint(battle, rng) {
   if (!battle.question || battle.player.hintsLeft <= 0) return battle;
-  const b = removeWrongChoices(battle, 1);
+  const b = removeWrongChoices(battle, 1, rng);
   return { ...b, player: { ...b.player, hintsLeft: b.player.hintsLeft - 1 } };
 }

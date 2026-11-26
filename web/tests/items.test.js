@@ -54,5 +54,6 @@ test('rollRewards weights commons over rares', () => {
   const r = makeRng(11);
   let rare = 0, total = 0;
   for (let i = 0; i < 400; i++) for (const x of rollRewards(r, { boss: false })) { total++; if (x.rarity === 'rare') rare++; }
-  assert(rare / total < 0.4, 'rare ratio ' + rare / total);
+  const ratio = rare / total;
+  assert(ratio > 0.18 && ratio < 0.32, 'rare ratio ' + ratio);
 });

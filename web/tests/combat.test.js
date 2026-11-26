@@ -153,3 +153,15 @@ test('makeEnemy scales and bosses', () => {
   assertEq(bo.boss, true); assertEq(bo.hp, B.enemyHp(3, 5));
   for (let z = 0; z < 8; z++) assert(makeEnemy(z, 1, r).name);
 });
+test('useHint with rng varies the removed choice, never the answer', () => {
+  const removed = new Set();
+  for (let s = 1; s <= 40; s++) {
+    const r = useHint(fresh(), makeRng(s));
+    const idx = r.question.choices.findIndex(c => c === null);
+    assert(idx > 0, 'answer kept');
+    assertEq(r.question.choices.filter(c => c === null).length, 1);
+    removed.add(idx);
+  }
+  assert(removed.size > 1, 'varies');
+  assertEq(useHint(fresh()).question.choices, [ 'A', null, 'C', 'D' ]);
+});
