@@ -81,9 +81,10 @@ function render() {
   resumeBossBanner();
 }
 // A re-render (hint, tool, tab return) must not cut the boss banner short.
+const withoutBossIntro = ({ bossIntroUntil, ...rest }) => rest; // feedback must not re-show the banner
 function resumeBossBanner() {
   const ui = state.ui, stage = state.screen === 'battle' && arena();
-  const left = ui && ui.bossIntroUntil ? ui.bossIntroUntil - Date.now() : 0;
+  const left = ui && ui.phase === 'ask' && ui.bossIntroUntil ? ui.bossIntroUntil - Date.now() : 0;
   if (stage && left > 0 && state.run && state.run.battle) fx.resumeBossIntro(stage, state.run.battle.enemy.name, left);
 }
 
@@ -209,7 +210,7 @@ function onAnswer(idx) {
   // Timeouts wait for 계속/Enter (no auto-advance), so an unattended game cannot play itself out.
   const autoMs = feedbackDelayMs(r.result, idx);
   state.ui = {
-    ...state.ui, phase: 'feedback', toast: null, autoMs, autoPaused: false,
+    ...withoutBossIntro(state.ui), phase: 'feedback', toast: null, autoMs, autoPaused: false,
     feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
   };
   render();
