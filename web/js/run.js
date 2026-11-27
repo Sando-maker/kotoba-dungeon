@@ -1,11 +1,89 @@
 // Run progression. Pure functions over a plain-JSON Run (item ids only); rng state lives in run.rngState.
+// Run inventory shape:
+//   gold: number, equip: {weapon, armor, accessory} (id|null), abilities: id[], tools: id[] (at most TOOL_CAP),
+//   powers: id[] (at most POWER_CAP), powerUses: {[id]: number}. Legacy runs with `items` go through migrateRun.
 import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
-import { getItem, rollRewards } from './items.js';
+import { getItem, rollRewards, priceOf, hookProduct } from './items.js';
 import { META_UNLOCKS } from './meta.js';
+
+export const TOOL_CAP = 6;
+export const POWER_CAP = 2;
+export const SLOTS = ['weapon', 'armor', 'accessory'];
+const emptyEquip = () => ({ weapon: null, armor: null, accessory: null });
+
+// Items whose hooks apply: equipped slots, then abilities, then powers (tools are consumables, excluded).
+export function ownedItems(run) {
+  const eq = run.equip || {};
+  const ids = [...SLOTS.map(s => eq[s]), ...(run.abilities || []), ...(run.powers || [])];
+  return ids.filter(Boolean).map(getItem).filter(Boolean);
+}
+
+// Put a weapon/armor/accessory into its slot, replacing what was there. Other ids: no-op.
+export function equipItem(run, id) {
+  const it = getItem(id);
+  if (!it || !SLOTS.includes(it.kind)) return run;
+  return { ...run, equip: { ...emptyEquip(), ...run.equip, [it.kind]: id } };
+}
+
+// Add any item by kind: slot items equip (replace), tools join the bag (ignored when full),
+// abilities/powers are appended once (powers up to POWER_CAP). Unknown ids: no-op.
+export function addItem(run, id) {
+  const it = getItem(id);
+  if (!it) return run;
+  if (SLOTS.includes(it.kind)) return equipItem(run, id);
+  if (it.kind === 'tool') {
+    const tools = run.tools || [];
+    return tools.length >= TOOL_CAP ? run : { ...run, tools: [...tools, id] };
+  }
+  if (it.kind === 'ability') {
+    const abilities = run.abilities || [];
+    return abilities.includes(id) ? run : { ...run, abilities: [...abilities, id] };
+  }
+  if (it.kind === 'power') {
+    const powers = run.powers || [];
+    return powers.includes(id) || powers.length >= POWER_CAP ? run : { ...run, powers: [...powers, id] };
+  }
+  return run;
+}
+
+const sellValue = (item, zone) => Math.floor(priceOf(item, zone) / 2);
+
+// Bring any saved run to the current inventory shape (idempotent, never mutates the input).
+// Legacy `items`: first item per slot equipped, other slot items sold for 50% of priceOf(item, run.zone),
+// tools kept up to TOOL_CAP (overflow sold the same way), abilities kept, unknown ids dropped.
+export function migrateRun(run) {
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  let r = {
+    ...run,
+    gold: Number.isFinite(run.gold) ? run.gold : 0,
+    equip: isObj(run.equip) ? { ...emptyEquip(), ...run.equip } : emptyEquip(),
+    abilities: Array.isArray(run.abilities) ? run.abilities.slice() : [],
+    tools: Array.isArray(run.tools) ? run.tools.slice() : [],
+    powers: Array.isArray(run.powers) ? run.powers.slice() : [],
+    powerUses: isObj(run.powerUses) ? { ...run.powerUses } : {},
+  };
+  delete r.items;
+  if (!Array.isArray(run.items)) return r;
+  const zone = Number.isFinite(run.zone) ? run.zone : 0;
+  for (const id of run.items) {
+    const it = getItem(id);
+    if (!it) continue;
+    if (SLOTS.includes(it.kind)) {
+      if (r.equip[it.kind] === null) r = equipItem(r, id);
+      else r = { ...r, gold: r.gold + sellValue(it, zone) };
+    } else if (it.kind === 'tool') {
+      if (r.tools.length < TOOL_CAP) r = addItem(r, id);
+      else r = { ...r, gold: r.gold + sellValue(it, zone) };
+    } else {
+      r = addItem(r, id);
+    }
+  }
+  return r;
+}
 
 // Run fn with an rng restored from the run; returns fn's fields plus the advanced rngState.
 function withRng(run, fn) {
@@ -20,13 +98,22 @@ export function newRun(characterId, startZone, meta, seed) {
   const sum = (k) => owned.reduce((s, u) => s + (u.effect[k] || 0), 0);
   const level = 1 + startZone * B.startLevelBonusPerZone;
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
-  return {
-    character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0, // gold: unused, kept for save compatibility
+  const run = {
+    character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
     player: { hp: maxHp, maxHp, atk: B.baseAtk + (level - 1) * B.atkPerLevel + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor },
-    items: owned.filter(u => u.effect.startItem).map(u => u.effect.startItem),
+    equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
   };
+  return owned.filter(u => u.effect.startItem).reduce((r, u) => addItem(r, u.effect.startItem), run);
+}
+
+// Gold for killing the current floor's enemy: B.goldPerKill x character.goldMul x product of goldMul hooks.
+export function killGold(run) {
+  const ch = CHARACTERS[run.character];
+  const boss = run.floor === B.floorsPerZone;
+  const mul = (ch && Number.isFinite(ch.goldMul) ? ch.goldMul : 1) * hookProduct(ownedItems(run), 'goldMul', { run });
+  return Math.round(B.goldPerKill(run.zone, run.floor, boss) * mul);
 }
 
 export function startFloor(run) {
@@ -62,7 +149,7 @@ export function onAnswered(run, { battle, result }, item) {
   } else if (item && !r.wrongThisRun.includes(item.id)) {
     r = { ...r, wrongThisRun: [...r.wrongThisRun, item.id] };
   }
-  if (result.killed) return afterBattle(r, true);
+  if (result.killed) return afterBattle({ ...r, gold: (r.gold || 0) + killGold(r) }, true);
   if (result.died) return afterBattle(r, false);
   return r;
 }
@@ -73,7 +160,7 @@ export function afterBattle(run, won) {
   if (!won) return { ...run, status: 'dead', battle: null };
   const boss = run.floor === B.floorsPerZone;
   const out = withRng(run, (rng) => ({
-    pendingRewards: rollRewards(rng, { boss }, run.items).map(i => i.id),
+    pendingRewards: rollRewards(rng, { boss, toolsFull: (run.tools || []).length >= TOOL_CAP }, ownedItems(run).map(i => i.id)).map(i => i.id),
   }));
   return {
     ...run, ...out, status: 'reward',
@@ -81,16 +168,18 @@ export function afterBattle(run, won) {
   };
 }
 
-// HP restored when leaving a reward screen (chosen or skipped).
-export const floorHealAmount = (player) => Math.min(Math.round(player.maxHp * B.floorHealPct), Math.max(0, player.maxHp - player.hp));
+// HP restored when leaving a reward screen (chosen or skipped); owned = ownedItems(run) for floorHealMul hooks.
+export const floorHealPct = (owned = []) => B.floorHealPct * hookProduct(owned, 'floorHealMul', {});
+export const floorHealAmount = (player, owned = []) => Math.min(Math.round(player.maxHp * floorHealPct(owned)), Math.max(0, player.maxHp - player.hp));
 
 export function chooseReward(run, itemId) {
   if (run.status !== 'reward') throw new Error(`chooseReward: status is ${run.status}, not reward`);
   if (itemId !== null && !(run.pendingRewards || []).includes(itemId)) throw new Error(`not an offered reward: ${itemId}`);
   const ch = CHARACTERS[run.character];
-  const hp = run.player.hp + floorHealAmount(run.player);
+  const hp = run.player.hp + floorHealAmount(run.player, ownedItems(run));
+  const base = itemId === null ? run : addItem(run, itemId);
   const r = {
-    ...run, items: itemId === null ? run.items : [...run.items, itemId], pendingRewards: null, battle: null,
+    ...base, pendingRewards: null, battle: null,
     player: { ...run.player, hp, hintsLeft: ch.hintsPerFloor }, status: 'battle',
   };
   if (run.floor < B.floorsPerZone) return { ...r, floor: run.floor + 1 };
@@ -100,10 +189,11 @@ export function chooseReward(run, itemId) {
 
 export function useToolInRun(run, itemId) {
   const item = getItem(itemId);
-  const idx = run.items.indexOf(itemId);
+  const tools = run.tools || [];
+  const idx = tools.indexOf(itemId);
   if (!item || item.kind !== 'tool' || idx < 0 || !run.battle) return run;
   const out = withRng(run, (rng) => ({ battle: useTool(run.battle, itemId, rng) }));
-  return { ...run, ...out, items: run.items.filter((_, i) => i !== idx), player: out.battle.player };
+  return { ...run, ...out, tools: tools.filter((_, i) => i !== idx), player: out.battle.player };
 }
 
 const RECENT_MAX = 20;

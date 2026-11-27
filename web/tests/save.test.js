@@ -118,3 +118,24 @@ test('failed save write reports to the handler (and never throws)', () => sandbo
     setSaveFailHandler(null);
   }
 }));
+
+// ---- Task 1: equipment shape + legacy migration ----
+test('loadRun migrates a legacy items run', () => sandbox(() => {
+  const good = startFloor(newRun('adventurer', 1, defaultMeta(), 5));
+  const legacy = { ...good, items: ['iron_sword', 'reading_blade', 'potion', 'hourglass', 'eraser', 'kana_hammer', 'half_strike'] };
+  for (const k of ['equip', 'abilities', 'tools', 'powers', 'powerUses']) delete legacy[k];
+  localStorage.setItem(KR, JSON.stringify(legacy));
+  const l = loadRun();
+  assert(l, 'loaded');
+  assert(!('items' in l));
+  assertEq(l.equip.weapon, 'iron_sword'); assertEq(l.tools, ['potion', 'eraser']); assertEq(l.abilities, ['hourglass', 'half_strike']);
+  assert(l.gold > 0, 'sold extra weapons');
+  saveRun(l); assertEq(loadRun(), l, 'round trip');
+}));
+test('loadRun rejects wrong-typed equipment fields', () => sandbox(() => {
+  const good = startFloor(newRun('adventurer', 1, defaultMeta(), 5));
+  for (const b of [{ tools: 'x' }, { abilities: {} }, { powers: 3 }, { equip: 5 }, { equip: [] }, { gold: 'x' }, { gold: NaN }, { powerUses: [] }, { tools: [1] }]) {
+    localStorage.setItem(KR, JSON.stringify({ ...good, ...b }));
+    assertEq(loadRun(), null, JSON.stringify(b));
+  }
+}));

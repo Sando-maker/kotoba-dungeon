@@ -3,7 +3,7 @@ import { makeRng } from '../js/rng.js';
 import { B } from '../js/balance.js';
 import { CHARACTERS } from '../js/characters.js';
 import { getItem } from '../js/items.js';
-import { startBattle, setQuestion, answer, makeEnemy, useTool, useHint } from '../js/combat.js';
+import { startBattle, setQuestion, answer, makeEnemy, useTool, useHint, comboCapOf } from '../js/combat.js';
 
 const mkPlayer = (o = {}) => ({ hp: 100, maxHp: 100, atk: 10, revivesLeft: 0, hintsLeft: 1, ...o });
 const mkEnemy = (o = {}) => ({ name: '슬라임', emoji: '🟢', hp: 1000, maxHp: 1000, atk: 7, boss: false, ...o });
@@ -164,4 +164,43 @@ test('useHint with rng varies the removed choice, never the answer', () => {
   }
   assert(removed.size > 1, 'varies');
   assertEq(useHint(fresh()).question.choices, [ 'A', null, 'C', 'D' ]);
+});
+
+// ---- armor / reflect / combo cap (Task 1) ----
+const hk = (hooks) => ({ id: 'x', kind: 'armor', hooks });
+test('armor flat reduction, min 0', () => {
+  let r = answer(fresh({}, { atk: 7 }), 1, mkCtx({ ownedItems: [getItem('leather_armor')] }));
+  assertEq(r.result.damageTaken, 5); assertEq(r.battle.player.hp, 95);
+  r = answer(fresh({}, { atk: 7 }), 1, mkCtx({ ownedItems: [getItem('leather_armor'), getItem('chain_armor')] }));
+  assertEq(r.result.damageTaken, 1);
+  r = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [getItem('chain_armor')] }));
+  assertEq(r.result.damageTaken, 0); assertEq(r.battle.player.hp, 100);
+});
+test('armor multiplier and flat-then-mul order', () => {
+  assertEq(answer(fresh({}, { atk: 10 }), 1, mkCtx({ ownedItems: [getItem('mithril_armor')] })).result.damageTaken, 8);
+  assertEq(answer(fresh({}, { atk: 7 }), 1, mkCtx({ ownedItems: [getItem('dragon_scale')] })).result.damageTaken, 5);
+  const both = [hk({ damageTakenFlat: () => 2 }), hk({ damageTakenMul: () => 0.5 }), hk({ damageTakenMul: () => 0.5 })];
+  assertEq(answer(fresh({}, { atk: 14 }), 1, mkCtx({ ownedItems: both })).result.damageTaken, 3);
+});
+test('guardian robe halves timeout damage only', () => {
+  const owned = [getItem('guardian_robe')];
+  assertEq(answer(fresh({}, { atk: 10 }), null, mkCtx({ ownedItems: owned })).result.damageTaken, 5);
+  assertEq(answer(fresh({}, { atk: 10 }), 1, mkCtx({ ownedItems: owned })).result.damageTaken, 10);
+});
+test('reflect returns a fraction of damage taken', () => {
+  const r = answer(fresh({}, { atk: 10 }), 1, mkCtx({ ownedItems: [getItem('spike_plate')] }));
+  assertEq(r.result.damageTaken, 10); assertEq(r.battle.enemy.hp, 997); assertEq(r.result.reflected, 3);
+  const k = answer(fresh({}, { atk: 10, hp: 2 }), 1, mkCtx({ ownedItems: [getItem('spike_plate')] }));
+  assertEq(k.result.killed, true); assertEq(k.result.died, false); assertEq(k.battle.enemy.hp, 0);
+  const z = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [getItem('chain_armor'), getItem('spike_plate')] }));
+  assertEq(z.battle.enemy.hp, 1000, 'no damage taken -> nothing reflected');
+  const d = answer(fresh({ hp: 5 }, { atk: 10, hp: 2 }), 1, mkCtx({ ownedItems: [getItem('spike_plate')] }));
+  assertEq(d.result.died, true); assertEq(d.result.killed, false, 'a dead player reflects nothing');
+});
+test('combo charm raises the combo cap', () => {
+  let b = fresh();
+  let last = 0;
+  for (let i = 0; i < 20; i++) { const r = answer(b, 0, mkCtx({ ownedItems: [getItem('combo_charm')] })); last = r.result.damageDealt; b = withQ(r.battle); }
+  assertEq(last, 25);
+  assertEq(comboCapOf(CHARACTERS.adventurer, [getItem('combo_charm')]), 2.5);
 });

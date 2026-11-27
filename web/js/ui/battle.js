@@ -1,6 +1,8 @@
 import { B } from '../balance.js';
 import { CHARACTERS } from '../characters.js';
 import { getItem } from '../items.js';
+import { comboCapOf } from '../combat.js';
+import { ownedItems } from '../run.js';
 import { h, ja, bar, zoneLabel, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
 import { spriteEl, spriteKeyForCharacter, spriteKeyForEnemy } from '../sprites/index.js';
 
@@ -21,7 +23,7 @@ export function render(root, state, actions) {
   const ch = CHARACTERS[run.character];
   const { player, enemy } = view;
   const combo = view.combo;
-  const comboMul = Math.min(1 + combo * ch.comboBonus, ch.comboCap);
+  const comboMul = Math.min(1 + combo * ch.comboBonus, comboCapOf(ch, ownedItems(run)));
   const res = fb && fb.result;
 
   // ---- HUD ----
@@ -134,18 +136,16 @@ export function render(root, state, actions) {
 
   // ---- toolbar ----
   const counts = new Map();
-  for (const id of run.items) counts.set(id, (counts.get(id) || 0) + 1);
-  const tools = [], passives = [];
+  for (const id of run.tools || []) counts.set(id, (counts.get(id) || 0) + 1);
+  const tools = [];
   for (const [id, n] of counts) {
     const it = getItem(id);
-    if (!it) continue;
-    if (it.kind === 'tool') {
-      tools.push(h('button', { class: 'btn btn-tool', disabled: !!fb, title: it.desc, onclick: () => actions.useTool(id) },
-        KIND_ICON.tool, ' ', it.name, n > 1 ? h('span', { class: 'count' }, `×${n}`) : null));
-    } else {
-      passives.push(h('span', { class: `passive ${it.rarity === 'rare' ? 'rare' : ''}`, title: `${it.name}: ${it.desc}`, tabindex: '0' }, KIND_ICON[it.kind], ' ', it.name));
-    }
+    if (!it || it.kind !== 'tool') continue;
+    tools.push(h('button', { class: 'btn btn-tool', disabled: !!fb, title: it.desc, onclick: () => actions.useTool(id) },
+      KIND_ICON.tool, ' ', it.name, n > 1 ? h('span', { class: 'count' }, `×${n}`) : null));
   }
+  const passives = ownedItems(run).map(it =>
+    h('span', { class: `passive ${it.rarity === 'rare' ? 'rare' : ''}`, title: `${it.name}: ${it.desc}`, tabindex: '0' }, KIND_ICON[it.kind], ' ', it.name));
   const showHint = ch.hintsPerFloor > 0 || player.hintsLeft > 0;
   const toolbar = h('footer', { class: 'toolbar' },
     h('div', { class: 'tool-row' },

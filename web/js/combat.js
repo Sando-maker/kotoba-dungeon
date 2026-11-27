@@ -1,6 +1,6 @@
 // Pure combat: every function returns new objects and never mutates its input.
 import { B } from './balance.js';
-import { getItem, removeWrongChoices } from './items.js';
+import { getItem, removeWrongChoices, hookSum, hookProduct } from './items.js';
 
 // name/emoji pools by zone tier (tier = min(2, floor(zone/2))).
 export const MONSTERS = [
@@ -32,20 +32,26 @@ export function setQuestion(battle, itemId, { choices, answerIndex }) {
 
 const hooksOf = (items) => items.map(i => i.hooks).filter(Boolean);
 
+// Character combo cap plus every comboCapAdd hook.
+export const comboCapOf = (character, ownedItems = []) => character.comboCap + hookSum(ownedItems, 'comboCapAdd', {});
+// Damage the enemy deals: max(0, round((atk − Σflat) × Π mul)).
+export const damageTaken = (atk, ownedItems, hookCtx) =>
+  Math.max(0, Math.round((atk - hookSum(ownedItems, 'damageTakenFlat', hookCtx)) * hookProduct(ownedItems, 'damageTakenMul', hookCtx)));
+
 export function answer(battle, choiceIndex, ctx) {
   const { item, isWrongNote = false, character, ownedItems = [] } = ctx;
   const q = battle.question;
   const correct = !!q && choiceIndex !== null && choiceIndex === q.answerIndex;
-  const hookCtx = { item, combo: battle.combo, player: battle.player, isWrongNote };
+  const hookCtx = { item, combo: battle.combo, player: battle.player, isWrongNote, timeout: choiceIndex === null, enemy: battle.enemy };
   const hooks = hooksOf(ownedItems);
   let player = { ...battle.player };
   let enemy = { ...battle.enemy };
   const log = battle.log.slice();
-  const result = { correct, damageDealt: 0, damageTaken: 0, killed: false, died: false, revived: false, expMul: 1 };
+  const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1 };
   let combo;
 
   if (correct) {
-    const comboMul = Math.min(1 + battle.combo * character.comboBonus, character.comboCap);
+    const comboMul = Math.min(1 + battle.combo * character.comboBonus, comboCapOf(character, ownedItems));
     const mul = hooks.reduce((m, h) => m * (h.damageMul ? h.damageMul(hookCtx) : 1), 1);
     const noteMul = isWrongNote ? character.wrongNoteBonus : 1;
     let dmg = Math.round(player.atk * comboMul * mul * noteMul);
@@ -65,9 +71,10 @@ export function answer(battle, choiceIndex, ctx) {
     log.push(choiceIndex === null ? '시간 초과!' : '오답!');
     if (extra > 0) log.push(`${enemy.name}에게 ${extra} 반격 데미지`);
     if (enemy.hp > 0) {
-      result.damageTaken = enemy.atk;
-      player.hp -= enemy.atk;
-      log.push(`${enemy.name}에게 ${enemy.atk} 피해를 입었다`);
+      const taken = damageTaken(enemy.atk, ownedItems, hookCtx);
+      result.damageTaken = taken;
+      player.hp -= taken;
+      log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
       if (player.hp <= 0) {
         if (player.revivesLeft > 0) {
           player.revivesLeft -= 1;
@@ -79,6 +86,14 @@ export function answer(battle, choiceIndex, ctx) {
           result.died = true;
           log.push('쓰러졌다...');
         }
+      }
+      // Reflect after the hit (and any revive); a fallen player reflects nothing.
+      const back = result.died ? 0 : Math.floor(taken * hookSum(ownedItems, 'reflect', hookCtx));
+      if (back > 0) {
+        enemy.hp = Math.max(0, enemy.hp - back);
+        result.reflected = back;
+        result.damageDealt += back;
+        log.push(`${enemy.name}에게 ${back} 반사 데미지`);
       }
     }
   }

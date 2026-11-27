@@ -63,8 +63,8 @@ export function typeInstruction(item) {
 }
 
 export const CHAR_EMOJI = { adventurer: '⚔️', skeleton: '💀', robot: '🤖' };
-export const KIND_ICON = { weapon: '🗡️', tool: '🧪', ability: '✨' };
-export const KIND_NAME = { weapon: '무기', tool: '도구', ability: '이능력' };
+export const KIND_ICON = { weapon: '🗡️', armor: '🛡️', accessory: '💍', tool: '🧪', ability: '✨', power: '🌟' };
+export const KIND_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구', tool: '도구', ability: '이능력', power: '권능' };
 
 // Is a string mostly latin (romaji)? Used to pick fonts/lang.
 export const isLatin = (s) => /^[\x20-\x7e]+$/.test(String(s ?? ''));

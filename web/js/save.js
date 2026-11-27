@@ -1,6 +1,7 @@
 import { defaultMeta } from './meta.js';
 import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
+import { migrateRun } from './run.js';
 
 const isZone = (z) => Number.isInteger(z) && z >= 0 && z <= 7;
 
@@ -48,7 +49,16 @@ export function loadRun() {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   if (!r.character || !r.player || typeof r.player !== 'object' || !r.status) return null;
   if (!['zone', 'floor', 'level', 'rngState'].every(k => Number.isFinite(r[k]))) return null;
-  if (!['items', 'wrongThisRun', 'zonesClearedThisRun'].every(k => Array.isArray(r[k]))) return null;
+  if (!['wrongThisRun', 'zonesClearedThisRun'].every(k => Array.isArray(r[k]))) return null;
+  // Inventory: a legacy `items` array or the equipment fields; any field present must be well-typed.
+  const has = (k) => Object.prototype.hasOwnProperty.call(r, k);
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const idList = (v) => Array.isArray(v) && v.every(x => typeof x === 'string');
+  if (has('items') && !idList(r.items)) return null;
+  if (['abilities', 'tools', 'powers'].some(k => has(k) && !idList(r[k]))) return null;
+  if (has('gold') && !Number.isFinite(r.gold)) return null;
+  if (has('powerUses') && !isObj(r.powerUses)) return null;
+  if (has('equip') && (!isObj(r.equip) || !Object.values(r.equip).every(v => v === null || typeof v === 'string'))) return null;
   if (!['hp', 'maxHp', 'atk'].every(k => Number.isFinite(r.player[k]))) return null;
   if (!Object.prototype.hasOwnProperty.call(CHARACTERS, r.character)) return null;
   if (!isZone(r.zone) || !Number.isInteger(r.floor) || r.floor < 1 || r.floor > B.floorsPerZone) return null;
@@ -60,6 +70,6 @@ export function loadRun() {
       if (!Number.isInteger(q.answerIndex) || q.answerIndex < 0 || q.answerIndex > 3 || typeof q.choices[q.answerIndex] !== 'string') return null;
     }
   }
-  return r;
+  return migrateRun(r);
 }
 export function clearRun() { try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } }

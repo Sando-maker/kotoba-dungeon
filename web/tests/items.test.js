@@ -1,6 +1,6 @@
 import { test, assert, assertEq } from './harness.js';
 import { makeRng } from '../js/rng.js';
-import { ITEMS, getItem, rollRewards } from '../js/items.js';
+import { ITEMS, getItem, rollRewards, priceOf } from '../js/items.js';
 import { CHARACTERS } from '../js/characters.js';
 
 test('characters shape', () => {
@@ -56,4 +56,39 @@ test('rollRewards weights commons over rares', () => {
   for (let i = 0; i < 400; i++) for (const x of rollRewards(r, { boss: false })) { total++; if (x.rarity === 'rare') rare++; }
   const ratio = rare / total;
   assert(ratio > 0.18 && ratio < 0.32, 'rare ratio ' + ratio);
+});
+
+// ---- economy/equipment (Task 1) ----
+test('robot is now the Android; characters have goldMul', () => {
+  assertEq(CHARACTERS.robot.name, '안드로이드');
+  assert(CHARACTERS.robot.desc.includes('안드로이드'), 'desc');
+  for (const c of Object.values(CHARACTERS)) assertEq(c.goldMul, 1, c.id);
+});
+test('armor and accessory catalog', () => {
+  const armor = ITEMS.filter(i => i.kind === 'armor'), acc = ITEMS.filter(i => i.kind === 'accessory');
+  assert(armor.length >= 6 && armor.length <= 8, 'armor count');
+  assert(acc.length >= 5 && acc.length <= 6, 'accessory count');
+  for (const i of [...armor, ...acc]) assert(i.hooks && Object.keys(i.hooks).length, i.id + ' hooks');
+  const has = (h) => ITEMS.some(i => i.hooks && i.hooks[h]);
+  for (const h of ['damageTakenFlat', 'damageTakenMul', 'reflect', 'goldMul', 'extraSpins', 'floorHealMul', 'comboCapAdd']) assert(has(h), h);
+  assertEq(getItem('thorn_armor').kind, 'ability');
+  assertEq(ITEMS.filter(i => i.kind === 'weapon').length, 10);
+  assertEq(getItem('leather_armor').hooks.damageTakenFlat({}), 2);
+  assertEq(getItem('mithril_armor').hooks.damageTakenMul({}), 0.8);
+  assertEq(getItem('lucky_coin').hooks.goldMul({}), 1.25);
+  assertEq(getItem('gambler_dice').hooks.extraSpins({}), 1);
+  assertEq(getItem('life_pendant').hooks.floorHealMul({}), 2);
+  assertEq(getItem('combo_charm').hooks.comboCapAdd({}), 0.5);
+});
+test('priceOf: base by kind x (1 + zone*0.5), rare x2.5', () => {
+  assertEq(priceOf(getItem('iron_sword'), 0), 20);
+  assertEq(priceOf(getItem('iron_sword'), 2), 40);
+  assertEq(priceOf(getItem('reading_blade'), 2), 100);
+  assertEq(priceOf(getItem('potion'), 0), 10);
+  assertEq(priceOf(getItem('elixir'), 4), 75);
+  for (const i of ITEMS) for (let z = 0; z < 8; z++) assert(Number.isInteger(priceOf(i, z)) && priceOf(i, z) > 0, i.id);
+});
+test('rollRewards with toolsFull offers no tools', () => {
+  const r = makeRng(3);
+  for (let i = 0; i < 200; i++) assert(rollRewards(r, { boss: i % 2 === 0, toolsFull: true }).every(x => x.kind !== 'tool'));
 });

@@ -3,7 +3,10 @@ import { B } from '../js/balance.js';
 import { getItem } from '../js/items.js';
 import { setQuestion } from '../js/combat.js';
 import { defaultMeta, recordAnswer, onZoneCleared, applyPlacement, endRun, buyUnlock, META_UNLOCKS } from '../js/meta.js';
-import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, floorHealAmount } from '../js/run.js';
+import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, floorHealAmount,
+  ownedItems, equipItem, addItem, migrateRun, TOOL_CAP } from '../js/run.js';
+import { priceOf } from '../js/items.js';
+import { CHARACTERS } from '../js/characters.js';
 
 const meta = () => defaultMeta();
 
@@ -25,7 +28,7 @@ test('meta unlock effects apply', () => {
   const hpB = META_UNLOCKS.reduce((s, u) => s + (u.effect.maxHp || 0), 0);
   const atkB = META_UNLOCKS.reduce((s, u) => s + (u.effect.atk || 0), 0);
   assertEq(r.player.maxHp, 30 + hpB); assertEq(r.player.atk, 10 + atkB);
-  assert(r.items.length === META_UNLOCKS.filter(u => u.effect.startItem).length);
+  assertEq(r.equip.weapon, 'iron_sword'); assertEq(r.tools, ['potion', 'eraser']); assert(!('items' in r));
 });
 test('level up stats', () => {
   let r = newRun('adventurer', 0, meta(), 1);
@@ -56,13 +59,13 @@ test('kill -> reward, boss floor advances zone', () => {
   r = onAnswered(r, win, { id: 'q' });
   assertEq(r.status, 'reward'); assertEq(r.pendingRewards.length, 3);
   r = chooseReward(r, r.pendingRewards[0]);
-  assertEq(r.floor, 2); assertEq(r.status, 'battle'); assertEq(r.battle, null); assertEq(r.items.length, 1);
+  assertEq(r.floor, 2); assertEq(r.status, 'battle'); assertEq(r.battle, null); assertEq(ownedItems(r).length + r.tools.length, 1);
   r = { ...r, floor: B.floorsPerZone };
   r = startFloor(r);
   r = afterBattle(r, true);
   assertEq(r.zonesClearedThisRun, [0]);
   r = chooseReward(r, null);
-  assertEq(r.zone, 1); assertEq(r.floor, 1); assertEq(r.items.length, 1); assertEq(r.pendingRewards, null);
+  assertEq(r.zone, 1); assertEq(r.floor, 1); assertEq(ownedItems(r).length + r.tools.length, 1); assertEq(r.pendingRewards, null);
 });
 test('chooseReward rejects non-offered id', () => {
   const r = afterBattle(startFloor(newRun('adventurer', 0, meta(), 1)), true);
@@ -84,11 +87,11 @@ test('death sets dead', () => {
 });
 test('useToolInRun consumes one tool', () => {
   let r = startFloor(newRun('adventurer', 0, meta(), 1));
-  r = { ...r, items: ['potion', 'potion', 'iron_sword'] };
+  r = { ...r, tools: ['potion', 'potion', 'eraser'] };
   r = { ...r, battle: { ...r.battle, player: { ...r.battle.player, hp: 5 } } };
   r = useToolInRun(r, 'potion');
-  assertEq(r.items, ['potion', 'iron_sword']); assert(r.battle.player.hp > 5); assertEq(r.player, r.battle.player);
-  const same = useToolInRun(r, 'iron_sword'); assertEq(same.items, r.items);
+  assertEq(r.tools, ['potion', 'eraser']); assert(r.battle.player.hp > 5); assertEq(r.player, r.battle.player);
+  const same = useToolInRun(r, 'iron_sword'); assertEq(same.tools, r.tools);
 });
 test('rng state advances and is deterministic', () => {
   const a = startFloor(newRun('adventurer', 0, meta(), 7)), b = startFloor(newRun('adventurer', 0, meta(), 7));
@@ -199,4 +202,122 @@ test('leaving the reward screen heals 15% of max HP (capped)', () => {
   const near = { ...r, player: { ...r.player, hp: max - 2 } };
   assertEq(chooseReward(near, null).player.hp, max);
   assertEq(floorHealAmount({ hp: max, maxHp: max }), 0);
+});
+
+// ---- economy/equipment (Task 1) ----
+test('newRun has the equipment run shape', () => {
+  const r = newRun('adventurer', 0, meta(), 1);
+  assertEq(r.gold, 0);
+  assertEq(r.equip, { weapon: null, armor: null, accessory: null });
+  assertEq(r.abilities, []); assertEq(r.tools, []); assertEq(r.powers, []); assertEq(r.powerUses, {});
+  assert(!('items' in r), 'no legacy items');
+  assertEq(ownedItems(r), []);
+});
+test('equipItem replaces the slot; addItem routes by kind', () => {
+  let r = newRun('adventurer', 0, meta(), 1);
+  r = equipItem(r, 'iron_sword');
+  assertEq(r.equip.weapon, 'iron_sword');
+  r = equipItem(r, 'heavy_club');
+  assertEq(r.equip.weapon, 'heavy_club');
+  r = addItem(r, 'leather_armor'); r = addItem(r, 'lucky_coin');
+  assertEq(r.equip, { weapon: 'heavy_club', armor: 'leather_armor', accessory: 'lucky_coin' });
+  r = addItem(r, 'mithril_armor');
+  assertEq(r.equip.armor, 'mithril_armor');
+  r = addItem(r, 'hourglass'); r = addItem(r, 'potion');
+  assertEq(r.abilities, ['hourglass']); assertEq(r.tools, ['potion']);
+  assertEq(ownedItems(r).map(i => i.id), ['heavy_club', 'mithril_armor', 'lucky_coin', 'hourglass']);
+  assertEq(equipItem(r, 'potion'), r, 'tools cannot be equipped');
+  assertEq(addItem(r, 'nope'), r, 'unknown id is a no-op');
+});
+test('tool inventory caps at 6', () => {
+  assertEq(TOOL_CAP, 6);
+  let r = newRun('adventurer', 0, meta(), 1);
+  for (let i = 0; i < 8; i++) r = addItem(r, 'potion');
+  assertEq(r.tools.length, 6);
+});
+test('full tool bag: rewards offer no tools', () => {
+  let r = newRun('adventurer', 0, meta(), 1);
+  for (let i = 0; i < 6; i++) r = addItem(r, 'eraser');
+  for (let s = 1; s <= 40; s++) {
+    const w = afterBattle(startFloor({ ...r, rngState: s }), true);
+    assert(w.pendingRewards.every(id => getItem(id).kind !== 'tool'), 'no tool offered');
+  }
+});
+test('rewards can offer armor and accessories; equipped items are not re-offered', () => {
+  const r = equipItem(newRun('adventurer', 0, meta(), 1), 'leather_armor');
+  const kinds = new Set();
+  for (let s = 1; s <= 200; s++) {
+    const w = afterBattle(startFloor({ ...r, rngState: s }), true);
+    for (const id of w.pendingRewards) kinds.add(getItem(id).kind);
+    assert(!w.pendingRewards.includes('leather_armor'), 'equipped not offered');
+  }
+  assert(kinds.has('armor') && kinds.has('accessory'), [...kinds].join());
+});
+test('choosing a slot reward equips it, replacing', () => {
+  let r = equipItem(startFloor(newRun('adventurer', 0, meta(), 1)), 'iron_sword');
+  r = afterBattle(r, true);
+  r = { ...r, pendingRewards: ['heavy_club', 'potion', 'hourglass'] };
+  assertEq(chooseReward(r, 'heavy_club').equip.weapon, 'heavy_club');
+  assertEq(chooseReward(r, 'potion').tools, ['potion']);
+  assertEq(chooseReward(r, 'hourglass').abilities, ['hourglass']);
+});
+test('goldPerKill grows with zone, boss pays more, a zone buys 2-3 items', () => {
+  for (let z = 0; z < 8; z++) {
+    assert(B.goldPerKill(z, 5, true) > B.goldPerKill(z, 4, false), 'boss bonus');
+    if (z) assert(B.goldPerKill(z, 1, false) > B.goldPerKill(z - 1, 1, false), 'zone growth');
+    let zoneGold = B.goldPerKill(z, 5, true);
+    for (let f = 1; f <= 4; f++) zoneGold += B.goldPerKill(z, f, false);
+    const common = priceOf(getItem('iron_sword'), z);
+    assert(zoneGold >= 2 * common && zoneGold <= 4 * common, `zone ${z}: ${zoneGold} vs ${common}`);
+  }
+});
+test('gold on kill, multiplicative with character and goldMul hooks', () => {
+  const win = (r) => ({ battle: r.battle, result: { correct: true, killed: true, died: false, expMul: 1 } });
+  const r = startFloor(newRun('adventurer', 1, meta(), 1));
+  const base = B.goldPerKill(1, 1, false);
+  assertEq(onAnswered(r, win(r), { id: 'q' }).gold, base);
+  const nokill = { battle: r.battle, result: { correct: true, killed: false, died: false, expMul: 1 } };
+  assertEq(onAnswered(r, nokill, { id: 'q' }).gold, 0);
+  const coin = equipItem(r, 'lucky_coin');
+  assertEq(onAnswered(coin, win(coin), { id: 'q' }).gold, Math.round(base * 1.25));
+  const orig = CHARACTERS.adventurer.goldMul;
+  try {
+    CHARACTERS.adventurer.goldMul = 1.5;
+    assertEq(onAnswered(coin, win(coin), { id: 'q' }).gold, Math.round(base * 1.5 * 1.25));
+  } finally { CHARACTERS.adventurer.goldMul = orig; }
+  const boss = startFloor({ ...newRun('adventurer', 1, meta(), 1), floor: B.floorsPerZone, gold: 7 });
+  assertEq(onAnswered(boss, win(boss), { id: 'q' }).gold, 7 + B.goldPerKill(1, 5, true));
+});
+test('life pendant doubles the floor heal', () => {
+  let r = afterBattle(startFloor(newRun('adventurer', 2, meta(), 1)), true);
+  const max = r.player.maxHp;
+  r = equipItem({ ...r, player: { ...r.player, hp: 10 } }, 'life_pendant');
+  assertEq(floorHealAmount(r.player, ownedItems(r)), Math.round(max * 0.3));
+  assertEq(chooseReward(r, null).player.hp, 10 + Math.round(max * 0.3));
+});
+test('migrateRun converts a legacy items run', () => {
+  const legacy = {
+    ...startFloor(newRun('adventurer', 2, meta(), 1)), gold: 3,
+    items: ['iron_sword', 'potion', 'reading_blade', 'hourglass', 'eraser', 'heavy_club', 'half_strike'],
+  };
+  for (const k of ['equip', 'abilities', 'tools', 'powers', 'powerUses']) delete legacy[k];
+  const m = migrateRun(legacy);
+  assert(!('items' in m), 'items deleted');
+  assertEq(m.equip, { weapon: 'iron_sword', armor: null, accessory: null });
+  assertEq(m.tools, ['potion', 'eraser']);
+  assertEq(m.abilities, ['hourglass', 'half_strike']);
+  assertEq(m.powers, []); assertEq(m.powerUses, {});
+  const sold = Math.floor(priceOf(getItem('reading_blade'), 2) / 2) + Math.floor(priceOf(getItem('heavy_club'), 2) / 2);
+  assertEq(m.gold, 3 + sold);
+  assertEq(JSON.parse(JSON.stringify(m)), m);
+  assertEq(migrateRun(m), m, 'idempotent');
+  assertEq(legacy.items.length, 7, 'input not mutated');
+});
+test('migrateRun: tool overflow sells for gold; missing fields default', () => {
+  const legacy = { character: 'robot', zone: 0, floor: 1, items: Array(8).fill('potion').concat(['nope']) };
+  const m = migrateRun(legacy);
+  assertEq(m.tools.length, 6);
+  assertEq(m.gold, 2 * Math.floor(priceOf(getItem('potion'), 0) / 2));
+  assertEq(m.equip, { weapon: null, armor: null, accessory: null });
+  assertEq(m.abilities, []);
 });

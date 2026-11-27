@@ -1,5 +1,9 @@
-// Item catalog. Hooks are pure: (ctx) => value, ctx = {item, combo, player, isWrongNote}.
-// Extra hook: instakill(ctx) -> boolean, checked on a correct answer.
+// Item catalog. Hooks are pure: (ctx) => value, ctx = {item, combo, player, isWrongNote, timeout, enemy}.
+// kind: weapon | armor | accessory (one equip slot each) | tool (consumable, bag of TOOL_CAP) | ability | power.
+// Combat hooks: damageMul, instakill (-> boolean, on a correct answer), onWrong (-> {damage}), timeMul,
+//   damageTakenFlat (summed), damageTakenMul (multiplied), reflect (summed fraction of damage taken dealt back),
+//   comboCapAdd (summed onto the character's combo cap).
+// Run hooks: goldMul (multiplied), extraSpins (summed, slot machine), floorHealMul (multiplied onto B.floorHealPct).
 // Tools' use(battle, rng) returns a new battle; the caller removes the used tool.
 
 // Null out `count` wrong choices of the current question (no-op without a question).
@@ -60,10 +64,41 @@ export const ITEMS = [
   { id: 'notebook_focus', kind: 'ability', rarity: 'common', name: '복습의 힘', desc: '오답노트 문제를 맞히면 데미지 1.3배.', hooks: { damageMul: (c) => (c.isWrongNote ? 1.3 : 1) } },
   { id: 'steady_hand', kind: 'ability', rarity: 'common', name: '침착한 손', desc: '콤보 0일 때 데미지 1.3배.', hooks: { damageMul: (c) => (c.combo === 0 ? 1.3 : 1) } },
   { id: 'thorn_armor', kind: 'ability', rarity: 'common', name: '가시 갑옷', desc: '오답일 때 적에게 3 데미지를 준다.', hooks: { onWrong: () => ({ damage: 3 }) } },
+
+  // ---- armor (one slot) ----
+  { id: 'leather_armor', kind: 'armor', rarity: 'common', name: '가죽 갑옷', desc: '받는 피해 −2.', hooks: { damageTakenFlat: () => 2 } },
+  { id: 'chain_armor', kind: 'armor', rarity: 'common', name: '사슬 갑옷', desc: '받는 피해 −4.', hooks: { damageTakenFlat: () => 4 } },
+  { id: 'padded_vest', kind: 'armor', rarity: 'common', name: '누비 조끼', desc: '받는 피해 −10%.', hooks: { damageTakenMul: () => 0.9 } },
+  { id: 'spike_plate', kind: 'armor', rarity: 'common', name: '가시 판금 갑옷', desc: '받은 피해의 30%를 적에게 되돌려준다.', hooks: { reflect: () => 0.3 } },
+  { id: 'guardian_robe', kind: 'armor', rarity: 'common', name: '수호의 로브', desc: '시간 초과로 받는 피해가 절반이 된다.', hooks: { damageTakenMul: (c) => (c.timeout ? 0.5 : 1) } },
+  { id: 'mithril_armor', kind: 'armor', rarity: 'rare', name: '미스릴 갑옷', desc: '받는 피해 −20%.', hooks: { damageTakenMul: () => 0.8 } },
+  { id: 'dragon_scale', kind: 'armor', rarity: 'rare', name: '용비늘 갑옷', desc: '받는 피해 −30%.', hooks: { damageTakenMul: () => 0.7 } },
+
+  // ---- accessories (one slot) ----
+  { id: 'lucky_coin', kind: 'accessory', rarity: 'common', name: '행운의 동전', desc: '얻는 골드 +25%.', hooks: { goldMul: () => 1.25 } },
+  { id: 'gambler_dice', kind: 'accessory', rarity: 'common', name: '도박사의 주사위', desc: '상인의 슬롯 기계를 1번 더 돌릴 수 있다.', hooks: { extraSpins: () => 1 } },
+  { id: 'focus_ring', kind: 'accessory', rarity: 'common', name: '집중의 반지', desc: '제한 시간 +20%.', hooks: { timeMul: () => 1.2 } },
+  { id: 'life_pendant', kind: 'accessory', rarity: 'rare', name: '생명의 펜던트', desc: '다음 층으로 갈 때 회복량이 15%에서 30%로 늘어난다.', hooks: { floorHealMul: () => 2 } },
+  { id: 'combo_charm', kind: 'accessory', rarity: 'rare', name: '콤보 부적', desc: '콤보 데미지 상한 +0.5배.', hooks: { comboCapAdd: () => 0.5 } },
+  { id: 'golden_purse', kind: 'accessory', rarity: 'rare', name: '황금 지갑', desc: '얻는 골드 +50%.', hooks: { goldMul: () => 1.5 } },
 ];
 
 const BY_ID = new Map(ITEMS.map(i => [i.id, i]));
 export const getItem = (id) => BY_ID.get(id);
+
+// Hook aggregation over a list of items (missing hooks contribute the identity).
+export const hookProduct = (items, name, ctx = {}) => items.reduce((m, i) => m * (i && i.hooks && i.hooks[name] ? i.hooks[name](ctx) : 1), 1);
+export const hookSum = (items, name, ctx = {}) => items.reduce((s, i) => s + (i && i.hooks && i.hooks[name] ? i.hooks[name](ctx) : 0), 0);
+
+// Price formula: round(base[kind] × (1 + zone × 0.5) × rarityMul); item.price overrides the kind base.
+// base: weapon/armor/accessory/ability 20, tool 10, power 40; rarityMul: common 1, rare 2.5, legendary 6.
+// e.g. zone 0: common sword 20, rare 50, potion 10; zone 4: 60 / 150 / 30. Selling (migration only) pays floor(price/2).
+export const PRICE_BASE = { weapon: 20, armor: 20, accessory: 20, ability: 20, tool: 10, power: 40 };
+export const RARITY_PRICE_MUL = { common: 1, rare: 2.5, legendary: 6 };
+export function priceOf(item, zone) {
+  const base = Number.isFinite(item.price) ? item.price : (PRICE_BASE[item.kind] || 20);
+  return Math.max(1, Math.round(base * (1 + (zone || 0) * 0.5) * (RARITY_PRICE_MUL[item.rarity] || 1)));
+}
 // Rarity class first (P(rare)=0.25, i.e. common:rare 3:1), then uniform within the class; falls back if a class is empty.
 function classDraw(pool, rng) {
   const rares = pool.filter(i => i.rarity === 'rare');
@@ -73,10 +108,12 @@ function classDraw(pool, rng) {
   return cls[rng.int(cls.length)];
 }
 // 3 distinct items; boss guarantees >=1 rare. ownedIds: non-tool items already owned are not offered.
-export function rollRewards(rng, { boss = false } = {}, ownedIds = []) {
+// toolsFull: the tool bag is at its cap, so no tool card is offered. Powers are never rolled here.
+export function rollRewards(rng, { boss = false, toolsFull = false } = {}, ownedIds = []) {
   const owned = new Set(ownedIds);
-  let pool = ITEMS.filter(i => i.kind === 'tool' || !owned.has(i.id));
-  if (pool.length < 3) pool = ITEMS.slice();
+  const base = ITEMS.filter(i => i.kind !== 'power' && !(toolsFull && i.kind === 'tool'));
+  let pool = base.filter(i => i.kind === 'tool' || !owned.has(i.id));
+  if (pool.length < 3) pool = base.slice();
   const picks = [];
   const rest = pool.slice();
   const take = (item) => { picks.push(item); rest.splice(rest.indexOf(item), 1); };

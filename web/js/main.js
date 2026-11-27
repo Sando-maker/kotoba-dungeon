@@ -5,7 +5,7 @@ import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
-import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun } from './run.js';
+import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem } from './run.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
@@ -126,7 +126,7 @@ function itemById(id, zoneHint) {
 // ---------- battle ----------
 function timeLimitMs(run) {
   const ch = CHARACTERS[run.character];
-  const mul = run.items.map(getItem).filter(Boolean)
+  const mul = ownedItems(run)
     .reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
   return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * 1000);
 }
@@ -198,7 +198,7 @@ function onAnswer(idx) {
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
   const r = answer(run0.battle, idx, {
     item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
-    ownedItems: run0.items.map(getItem).filter(Boolean),
+    ownedItems: ownedItems(run0),
   });
   const run = onAnswered(run0, r, item);
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);
@@ -404,7 +404,8 @@ async function debugBoot(screen) {
   state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
   const mkRun = () => {
     let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42);
-    r = { ...r, floor: Number(p.get('floor') || 3), items: ['iron_sword', 'potion', 'eraser', 'hourglass', 'reading_blade'] };
+    r = { ...r, floor: Number(p.get('floor') || 3), gold: 120 };
+    for (const id of ['iron_sword', 'potion', 'eraser', 'hourglass', 'leather_armor', 'lucky_coin']) r = addItem(r, id);
     return r;
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }

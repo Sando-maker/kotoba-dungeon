@@ -17,6 +17,9 @@ export const B = {
   timeLimitSec: (zone) => (zone >= 5 ? 25 : 20),
   floorsPerZone: 5,
   floorHealPct: 0.15, // healed when leaving a floor's reward screen
+  // Gold per kill: round((boss ? 30 : 6 + floor) × (1 + 0.5 × zone)).
+  // A zone (floors 1-4 + boss) pays 64 × (1 + 0.5z): ~3.2 common items or ~1.3 rares at that zone's prices.
+  goldPerKill: (zone, floor, boss) => Math.round((boss ? 30 : 6 + floor) * (1 + 0.5 * zone)),
   comboBonus: 0.1, comboCap: 2.0,
   wrongNoteChance: 0.25, wrongNoteClearAfter: 2,
 };
