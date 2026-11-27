@@ -1,6 +1,6 @@
 import { B } from '../balance.js';
 import { getItem } from '../items.js';
-import { floorHealAmount, floorHealPct, ownedItems, TOOL_CAP, POWER_CAP, SLOTS } from '../run.js';
+import { floorHealAmount, floorHealPct, ownedItems, hookItems, equipId, TOOL_CAP, POWER_CAP, SLOTS } from '../run.js';
 import { spriteEl, spriteKeyForPower } from '../sprites/index.js';
 import { h, zoneLabel, KIND_ICON, KIND_NAME } from '../uikit.js';
 
@@ -11,7 +11,7 @@ export function rewardBlock(run, it) {
   return null;
 }
 // The item a slot card would replace, or null.
-export const replacedBy = (run, it) => (SLOTS.includes(it.kind) && run.equip && run.equip[it.kind] ? getItem(run.equip[it.kind]) : null);
+export const replacedBy = (run, it) => (SLOTS.includes(it.kind) && equipId(run, it.kind) ? getItem(equipId(run, it.kind)) : null);
 
 const RARITY_TAG = { rare: ['tag-gold', '희귀'], legendary: ['tag-legend', '전설'] };
 
@@ -21,6 +21,7 @@ export function render(root, state, actions) {
   const boss = run.floor === B.floorsPerZone;
   const ownedCount = (id) => (run.tools || []).filter(x => x === id).length;
   const owned = ownedItems(run);
+  const hooked = hookItems(run);
   const confirmId = state.confirmPick && state.confirmPick.screen === 'reward' ? state.confirmPick.id : null;
 
   const cards = h('div', { class: 'reward-grid' }, offers.map((it, i) => {
@@ -53,8 +54,7 @@ export function render(root, state, actions) {
     ? `다음: ${run.floor === B.merchantFloor ? '🧳 상인 → ' : ''}${run.floor + 1}층${run.floor + 1 === B.floorsPerZone ? ' (보스)' : ''}`
     : (run.zone >= 7 ? '마지막 보스를 쓰러뜨렸다!' : `다음: ${zoneLabel(run.zone + 1)}`);
 
-  const eq = run.equip || {};
-  const equipped = SLOTS.map(s => (eq[s] ? getItem(eq[s]) : null)).filter(Boolean);
+  const equipped = SLOTS.map(s => (equipId(run, s) ? getItem(equipId(run, s)) : null)).filter(Boolean);
   const others = owned.filter(it => !SLOTS.includes(it.kind));
 
   root.append(h('div', { class: 'screen reward-screen' },
@@ -63,8 +63,8 @@ export function render(root, state, actions) {
       h('h2', {}, boss ? `${zoneLabel(run.zone)} 클리어!` : `${run.floor}층 돌파!`),
       h('p', { class: 'note' }, `보상을 하나 고르세요 · ${nextText}`),
       h('p', { class: 'reward-status' }, `❤️ ${run.player.hp} / ${run.player.maxHp} · Lv ${run.level} · 💰 ${run.gold || 0}`),
-      boss && run.zone >= 7 ? null : h('p', { class: 'reward-heal' }, `💚 다음 층으로 가며 체력 ${Math.round(floorHealPct(owned) * 100)}% 회복`,
-        floorHealAmount(run.player, owned) > 0 ? ` (+${floorHealAmount(run.player, owned)})` : ' (이미 가득)')),
+      boss && run.zone >= 7 ? null : h('p', { class: 'reward-heal' }, `💚 다음 층으로 가며 체력 ${Math.round(floorHealPct(hooked) * 100)}% 회복`,
+        floorHealAmount(run.player, hooked) > 0 ? ` (+${floorHealAmount(run.player, hooked)})` : ' (이미 가득)')),
     cards,
     confirmId ? h('button', { class: 'btn btn-full', onclick: actions.cancelPick }, '교체 취소') : null,
     h('button', { class: 'btn btn-ghost btn-full', onclick: () => actions.chooseReward(null) }, '건너뛰기'),

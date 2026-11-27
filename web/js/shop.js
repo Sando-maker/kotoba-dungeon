@@ -24,12 +24,13 @@ export function canBuy(run, id) {
   return null;
 }
 
-// Pay and take the item (slot items replace the equipped one; the UI confirms first). Rejected -> the same run.
+// Pay and take the item (slot items replace the equipped one; the UI confirms first; a weapon comes with its
+// merchant.stockPotentials entry). Rejected -> the same run. The awakening stone is potential.awaken.
 // An item with an extraSpins hook (gambler's dice) also adds its spins to this visit.
 export function buy(run, id) {
   if (canBuy(run, id) !== null) return run;
   const it = getItem(id);
-  const r = addItem({ ...run, gold: run.gold - merchantPrice(run, id) }, id);
+  const r = addItem({ ...run, gold: run.gold - merchantPrice(run, id) }, id, (run.merchant.stockPotentials || {})[id] || null);
   const m = run.merchant;
   return { ...r, merchant: { ...m, sold: [...m.sold, id], spinsLeft: m.spinsLeft + hookSum([it], 'extraSpins', { run: r }) } };
 }

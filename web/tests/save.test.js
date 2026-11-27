@@ -128,7 +128,7 @@ test('loadRun migrates a legacy items run', () => sandbox(() => {
   const l = loadRun();
   assert(l, 'loaded');
   assert(!('items' in l));
-  assertEq(l.equip.weapon, 'iron_sword'); assertEq(l.tools, ['potion', 'eraser']); assertEq(l.abilities, ['hourglass', 'half_strike']);
+  assertEq(l.equip.weapon, { id: 'iron_sword', potential: null }); assertEq(l.tools, ['potion', 'eraser']); assertEq(l.abilities, ['hourglass', 'half_strike']);
   assert(l.gold > 0, 'sold extra weapons');
   saveRun(l); assertEq(loadRun(), l, 'round trip');
 }));

@@ -4,7 +4,7 @@ import { getItem, priceOf, rollMerchantStock } from '../js/items.js';
 import { CHARACTERS } from '../js/characters.js';
 import { defaultMeta } from '../js/meta.js';
 import { makeRng } from '../js/rng.js';
-import { newRun, startFloor, afterBattle, chooseReward, equipItem, migrateRun, TOOL_CAP } from '../js/run.js';
+import { newRun, startFloor, afterBattle, chooseReward, equipItem, migrateRun, equipId, TOOL_CAP } from '../js/run.js';
 import { buy, canBuy, leaveMerchant, merchantPrice } from '../js/shop.js';
 
 const SLOT_KINDS = ['weapon', 'armor', 'accessory'];
@@ -62,7 +62,7 @@ test('buy: pays the zone price, routes by kind, marks sold', () => {
   assertEq(merchantPrice(m, eqId), price);
   let r = buy(m, eqId);
   assertEq(r.gold, 1000 - price);
-  assertEq(r.equip[getItem(eqId).kind], eqId);
+  assertEq(equipId(r, getItem(eqId).kind), eqId);
   assertEq(r.merchant.sold, [eqId]);
   r = buy(r, toolId);
   assertEq(r.tools, [toolId]);

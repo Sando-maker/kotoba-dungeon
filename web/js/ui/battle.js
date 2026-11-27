@@ -2,7 +2,7 @@ import { B } from '../balance.js';
 import { CHARACTERS } from '../characters.js';
 import { getItem } from '../items.js';
 import { comboCapOf } from '../combat.js';
-import { ownedItems, SLOTS } from '../run.js';
+import { hookItems, equipId, SLOTS } from '../run.js';
 import { getPower, powerUsesLeft } from '../powers.js';
 import { h, ja, bar, zoneLabel, ZONES, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
 import { spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
@@ -29,7 +29,7 @@ export function render(root, state, actions) {
   const ch = CHARACTERS[run.character];
   const { player, enemy } = view;
   const combo = view.combo;
-  const comboMul = Math.min(1 + combo * ch.comboBonus, comboCapOf(ch, ownedItems(run)));
+  const comboMul = Math.min(1 + combo * ch.comboBonus, comboCapOf(ch, hookItems(run)));
   const res = fb && fb.result;
 
   // ---- HUD ----
@@ -195,9 +195,8 @@ export function render(root, state, actions) {
     tools.push(h('button', { class: 'btn btn-tool', disabled: busy, title: it.desc, onclick: () => actions.useTool(id) },
       KIND_ICON.tool, ' ', it.name, n > 1 ? h('span', { class: 'count' }, `×${n}`) : null));
   }
-  const eq = run.equip || {};
   const equipEls = SLOTS.map(s => {
-    const it = eq[s] ? getItem(eq[s]) : null;
+    const it = equipId(run, s) ? getItem(equipId(run, s)) : null;
     return h('button', { class: `equip-chip ${it ? '' : 'is-empty'} ${it && it.rarity === 'rare' ? 'rare' : ''}`, type: 'button',
       onclick: showInfo(s, it ? `${KIND_ICON[s]} ${it.name} — ${it.desc}` : `${SLOT_NAME[s]} 칸이 비어 있다. 보상이나 상인에게서 얻을 수 있다.`) },
     h('span', { class: 'eq-icon', 'aria-hidden': 'true' }, KIND_ICON[s]), h('span', { class: 'eq-name' }, it ? it.name : `${SLOT_NAME[s]} 없음`));

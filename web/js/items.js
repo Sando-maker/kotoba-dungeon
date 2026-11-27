@@ -2,7 +2,8 @@
 // kind: weapon | armor | accessory (one equip slot each) | tool (consumable, bag of TOOL_CAP) | ability | power.
 // Combat hooks: damageMul, instakill (-> boolean, on a correct answer), onWrong (-> {damage}), timeMul,
 //   damageTakenFlat (summed), damageTakenMul (multiplied), reflect (summed fraction of damage taken dealt back),
-//   comboCapAdd (summed onto the character's combo cap).
+//   comboCapAdd (summed onto the character's combo cap), healOnKill (summed fraction of max HP healed on a kill).
+// Weapon potentials (potential.js) add a pseudo item with these hooks via run.hookItems.
 // Run hooks: goldMul (multiplied), extraSpins (summed, slot machine), floorHealMul (multiplied onto B.floorHealPct),
 //   slotPairMul (multiplied onto slot pair payouts).
 // Powers (kind 'power', rarity 'legendary') are defined in powers.js and registered here.

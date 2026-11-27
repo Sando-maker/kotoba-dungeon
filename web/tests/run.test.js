@@ -4,7 +4,7 @@ import { getItem } from '../js/items.js';
 import { setQuestion } from '../js/combat.js';
 import { defaultMeta, recordAnswer, onZoneCleared, applyPlacement, endRun, buyUnlock, META_UNLOCKS } from '../js/meta.js';
 import { newRun, startFloor, gainExp, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, floorHealAmount,
-  ownedItems, equipItem, addItem, migrateRun, TOOL_CAP } from '../js/run.js';
+  ownedItems, equipItem, addItem, migrateRun, weaponId, TOOL_CAP } from '../js/run.js';
 import { priceOf } from '../js/items.js';
 import { CHARACTERS } from '../js/characters.js';
 
@@ -28,7 +28,7 @@ test('meta unlock effects apply', () => {
   const hpB = META_UNLOCKS.reduce((s, u) => s + (u.effect.maxHp || 0), 0);
   const atkB = META_UNLOCKS.reduce((s, u) => s + (u.effect.atk || 0), 0);
   assertEq(r.player.maxHp, 30 + hpB); assertEq(r.player.atk, 10 + atkB);
-  assertEq(r.equip.weapon, 'iron_sword'); assertEq(r.tools, ['potion', 'eraser']); assert(!('items' in r));
+  assertEq(weaponId(r), 'iron_sword'); assertEq(r.tools, ['potion', 'eraser']); assert(!('items' in r));
 });
 test('level up stats', () => {
   let r = newRun('adventurer', 0, meta(), 1);
@@ -216,11 +216,11 @@ test('newRun has the equipment run shape', () => {
 test('equipItem replaces the slot; addItem routes by kind', () => {
   let r = newRun('adventurer', 0, meta(), 1);
   r = equipItem(r, 'iron_sword');
-  assertEq(r.equip.weapon, 'iron_sword');
+  assertEq(r.equip.weapon, { id: 'iron_sword', potential: null });
   r = equipItem(r, 'heavy_club');
-  assertEq(r.equip.weapon, 'heavy_club');
+  assertEq(r.equip.weapon, { id: 'heavy_club', potential: null });
   r = addItem(r, 'leather_armor'); r = addItem(r, 'lucky_coin');
-  assertEq(r.equip, { weapon: 'heavy_club', armor: 'leather_armor', accessory: 'lucky_coin' });
+  assertEq(r.equip, { weapon: { id: 'heavy_club', potential: null }, armor: 'leather_armor', accessory: 'lucky_coin' });
   r = addItem(r, 'mithril_armor');
   assertEq(r.equip.armor, 'mithril_armor');
   r = addItem(r, 'hourglass'); r = addItem(r, 'potion');
@@ -257,7 +257,7 @@ test('choosing a slot reward equips it, replacing', () => {
   let r = equipItem(startFloor(newRun('adventurer', 0, meta(), 1)), 'iron_sword');
   r = afterBattle(r, true);
   r = { ...r, pendingRewards: ['heavy_club', 'potion', 'hourglass'] };
-  assertEq(chooseReward(r, 'heavy_club').equip.weapon, 'heavy_club');
+  assertEq(weaponId(chooseReward(r, 'heavy_club')), 'heavy_club');
   assertEq(chooseReward(r, 'potion').tools, ['potion']);
   assertEq(chooseReward(r, 'hourglass').abilities, ['hourglass']);
 });
@@ -310,7 +310,7 @@ test('migrateRun converts a legacy items run', () => {
   for (const k of ['equip', 'abilities', 'tools', 'powers', 'powerUses']) delete legacy[k];
   const m = migrateRun(legacy);
   assert(!('items' in m), 'items deleted');
-  assertEq(m.equip, { weapon: 'iron_sword', armor: null, accessory: null });
+  assertEq(m.equip, { weapon: { id: 'iron_sword', potential: null }, armor: null, accessory: null });
   assertEq(m.tools, ['potion', 'eraser']);
   assertEq(m.abilities, ['hourglass', 'half_strike']);
   assertEq(m.powers, []); assertEq(m.powerUses, {});

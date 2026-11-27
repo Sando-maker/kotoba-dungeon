@@ -5,7 +5,7 @@ import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
-import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem, activatePower, SLOTS } from './run.js';
+import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, hookItems, equipId, addItem, activatePower, SLOTS } from './run.js';
 import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
 import { getPower, POWER_CAP } from './powers.js';
@@ -137,7 +137,7 @@ function itemById(id, zoneHint) {
 // ---------- battle ----------
 function timeLimitMs(run) {
   const ch = CHARACTERS[run.character];
-  const mul = ownedItems(run)
+  const mul = hookItems(run)
     .reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
   return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * 1000);
 }
@@ -215,7 +215,7 @@ function onAnswer(idx) {
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
   const r = answer(run0.battle, idx, {
     item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
-    ownedItems: ownedItems(run0), powerUses: run0.powerUses,
+    ownedItems: hookItems(run0), powerUses: run0.powerUses,
   });
   const run = onAnswered(run0, r, item);
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);
@@ -455,7 +455,7 @@ const actions = {
     if (!run || run.status !== 'merchant') return;
     const it = getItem(id);
     if (!it) return;
-    const replacing = SLOTS.includes(it.kind) && run.equip && run.equip[it.kind];
+    const replacing = SLOTS.includes(it.kind) && equipId(run, it.kind);
     if (replacing) {
       const step = confirmStep(state.confirmPick, 'merchant', id, Date.now());
       if (step === 'wait') return;

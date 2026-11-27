@@ -73,7 +73,7 @@ export function answer(battle, choiceIndex, ctx) {
   const turns = Number.isInteger(battle.turns) ? battle.turns : 0;
   const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
     hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [],
-    firstStrike: false, dodged: false, barrier: false };
+    firstStrike: false, dodged: false, barrier: false, healed: 0 };
   const typeMul = correct && item && character.typeMul && Number.isFinite(character.typeMul[item.type]) ? character.typeMul[item.type] : 1;
   const strikeMul = correct && turns === 0 && Number.isFinite(character.firstStrikeMul) ? character.firstStrikeMul : 1;
   result.firstStrike = strikeMul !== 1;
@@ -187,7 +187,13 @@ export function answer(battle, choiceIndex, ctx) {
       }
     }
   }
-  if (enemy.hp <= 0) { result.killed = true; log.push(`${enemy.name} 처치!`); }
+  if (enemy.hp <= 0) {
+    result.killed = true; log.push(`${enemy.name} 처치!`);
+    // healOnKill hooks (weapon potential): summed fraction of max HP, capped at max HP; a fallen player gets none.
+    const frac = result.died ? 0 : hookSum(ownedItems, 'healOnKill', hookCtx);
+    const heal = frac > 0 ? Math.min(Math.round(player.maxHp * frac), Math.max(0, player.maxHp - player.hp)) : 0;
+    if (heal > 0) { player.hp += heal; result.healed = heal; log.push(`체력 ${heal} 회복`); }
+  }
   return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1 }, result };
 }
 

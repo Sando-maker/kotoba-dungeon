@@ -2,7 +2,7 @@
 import { B } from '../balance.js';
 import { getItem, priceOf } from '../items.js';
 import { canBuy, merchantPrice } from '../shop.js';
-import { SLOTS, TOOL_CAP } from '../run.js';
+import { SLOTS, TOOL_CAP, equipId } from '../run.js';
 import { h, KIND_ICON, KIND_NAME } from '../uikit.js';
 
 const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
@@ -16,7 +16,6 @@ export function render(root, state, actions) {
   const run = state.run;
   const m = run.merchant || { stock: [], sold: [], spinsLeft: 0 };
   const gold = run.gold || 0;
-  const eq = run.equip || {};
   const confirmId = state.confirmPick && state.confirmPick.screen === 'merchant' ? state.confirmPick.id : null;
   const discount = m.stock.some(id => getItem(id) && merchantPrice(run, id) < priceOf(getItem(id), run.zone));
 
@@ -25,7 +24,7 @@ export function render(root, state, actions) {
     const sold = why === 'sold';
     const price = merchantPrice(run, it.id);
     const base = priceOf(it, run.zone);
-    const old = SLOTS.includes(it.kind) && eq[it.kind] ? getItem(eq[it.kind]) : null;
+    const old = SLOTS.includes(it.kind) && equipId(run, it.kind) ? getItem(equipId(run, it.kind)) : null;
     const confirming = confirmId === it.id;
     return h('article', { class: `shop-card k-${it.kind} ${it.rarity === 'rare' ? 'is-rare' : ''} ${sold ? 'is-sold' : ''} ${confirming ? 'is-confirm' : ''}` },
       h('div', { class: 'sc-top' },
@@ -51,7 +50,7 @@ export function render(root, state, actions) {
 
   const toast = state.shopToast;
   state.shopToast = null; // one-shot
-  const equipLine = SLOTS.map(s => `${KIND_ICON[s]} ${eq[s] && getItem(eq[s]) ? getItem(eq[s]).name : `${SLOT_NAME[s]} 없음`}`).join(' · ');
+  const equipLine = SLOTS.map(s => `${KIND_ICON[s]} ${equipId(run, s) && getItem(equipId(run, s)) ? getItem(equipId(run, s)).name : `${SLOT_NAME[s]} 없음`}`).join(' · ');
 
   root.append(h('div', { class: 'screen merchant-screen' },
     h('header', { class: 'merchant-head' },

@@ -1,9 +1,10 @@
 // Run progression. Pure functions over a plain-JSON Run (item ids only); rng state lives in run.rngState.
 // Run inventory shape:
-//   gold: number, equip: {weapon, armor, accessory} (id|null), abilities: id[], tools: id[] (at most TOOL_CAP),
+//   gold: number, equip: {weapon: {id, potential}|null, armor: id|null, accessory: id|null} (potential.js), abilities: id[], tools: id[] (at most TOOL_CAP),
 //   powers: id[] (at most POWER_CAP), powerUses: {[id]: number}. Legacy runs with `items` go through migrateRun.
-// status 'merchant' (after floor B.merchantFloor's reward): merchant = {stock: id[], sold: id[], spinsLeft, lastSpin}
-//   (see shop.js / slots.js); otherwise merchant is absent or null.
+// status 'merchant' (after floor B.merchantFloor's reward): merchant = {stock: id[], sold: id[], spinsLeft, lastSpin,
+//   stockPotentials: {[weaponId]: potential}, awakenCount, lastAwaken} (see shop.js / slots.js / potential.js);
+//   otherwise merchant is absent or null. status 'reward': pendingRewards id[] + pendingPotentials {[weaponId]: potential}.
 import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
 import { rngFromState } from './rng.js';
@@ -12,33 +13,45 @@ import { pickItem, buildChoices } from './question.js';
 import { getItem, rollRewards, priceOf, hookProduct, hookSum, rollMerchantStock, removeWrongChoices } from './items.js';
 import { META_UNLOCKS } from './meta.js';
 import { POWER_CAP, getPower, powerUsesLeft, resetBattleUses } from './powers.js';
+import { weaponOf, weaponId, potentialItem, rollNewWeaponPotential, sanitizePotential } from './potential.js';
 
-export { POWER_CAP };
+export { POWER_CAP, weaponOf, weaponId };
 
 export const TOOL_CAP = 6;
 export const SLOTS = ['weapon', 'armor', 'accessory'];
 const emptyEquip = () => ({ weapon: null, armor: null, accessory: null });
 
-// Items whose hooks apply: equipped slots, then abilities, then powers (tools are consumables, excluded).
+// The item id in an equipment slot (weapon instances included), or null.
+export const equipId = (run, slot) => (slot === 'weapon' ? weaponId(run) : ((run && run.equip) || {})[slot] || null);
+const equipIds = (run) => SLOTS.map(s => equipId(run, s)).filter(Boolean);
+
+// Real items owned: equipped slots, then abilities, then powers (tools are consumables, excluded).
 export function ownedItems(run) {
-  const eq = run.equip || {};
-  const ids = [...SLOTS.map(s => eq[s]), ...(run.abilities || []), ...(run.powers || [])];
-  return ids.filter(Boolean).map(getItem).filter(Boolean);
+  return [...equipIds(run), ...(run.abilities || []), ...(run.powers || [])].map(getItem).filter(Boolean);
+}
+// Everything whose hooks apply: ownedItems plus the equipped weapon's potential (a pseudo item, potential.js).
+// Use this for hook aggregation (combat ctx, gold, time, spins...); ownedItems for showing/excluding real items.
+export function hookItems(run) {
+  const w = weaponOf(run);
+  const p = w ? potentialItem(w.potential) : null;
+  return p ? [...ownedItems(run), p] : ownedItems(run);
 }
 
-// Put a weapon/armor/accessory into its slot, replacing what was there. Other ids: no-op.
-export function equipItem(run, id) {
+// Put a weapon/armor/accessory into its slot, replacing what was there. A weapon becomes {id, potential}
+// (potential defaults to null). Other ids: no-op.
+export function equipItem(run, id, potential = null) {
   const it = getItem(id);
   if (!it || !SLOTS.includes(it.kind)) return run;
-  return { ...run, equip: { ...emptyEquip(), ...run.equip, [it.kind]: id } };
+  const v = it.kind === 'weapon' ? { id, potential: potential || null } : id;
+  return { ...run, equip: { ...emptyEquip(), ...run.equip, [it.kind]: v } };
 }
 
-// Add any item by kind: slot items equip (replace), tools join the bag (ignored when full),
-// abilities/powers are appended once (powers up to POWER_CAP). Unknown ids: no-op.
-export function addItem(run, id) {
+// Add any item by kind: slot items equip (replace; `potential` only matters for weapons), tools join the bag
+// (ignored when full), abilities/powers are appended once (powers up to POWER_CAP). Unknown ids: no-op.
+export function addItem(run, id, potential = null) {
   const it = getItem(id);
   if (!it) return run;
-  if (SLOTS.includes(it.kind)) return equipItem(run, id);
+  if (SLOTS.includes(it.kind)) return equipItem(run, id, potential);
   if (it.kind === 'tool') {
     const tools = run.tools || [];
     return tools.length >= TOOL_CAP ? run : { ...run, tools: [...tools, id] };
@@ -67,10 +80,17 @@ export function migrateRun(run) {
   const ofKind = (kind) => (id) => typeof id === 'string' && !!getItem(id) && getItem(id).kind === kind;
   const list = (v, kind) => (Array.isArray(v) ? v.filter(ofKind(kind)) : []);
   const eq = isObj(run.equip) ? run.equip : {};
+  // equip.weapon: a legacy string id becomes {id, potential: null}; an instance keeps a sanitised potential.
+  const w = eq.weapon;
+  const weapon = ofKind('weapon')(w) ? { id: w, potential: null }
+    : (isObj(w) && ofKind('weapon')(w.id) ? { id: w.id, potential: sanitizePotential(w.potential) } : null);
+  // {[id]: potential} kept only for weapon ids in `ids` with a valid potential.
+  const potMap = (v, ids) => (isObj(v) ? Object.fromEntries(Object.entries(v)
+    .filter(([id]) => ids.includes(id) && ofKind('weapon')(id)).map(([id, p]) => [id, sanitizePotential(p)]).filter(([, p]) => p)) : {});
   let r = {
     ...run,
     gold: Number.isFinite(run.gold) ? run.gold : 0,
-    equip: Object.fromEntries(SLOTS.map(s => [s, ofKind(s)(eq[s]) ? eq[s] : null])),
+    equip: { weapon, ...Object.fromEntries(SLOTS.filter(s => s !== 'weapon').map(s => [s, ofKind(s)(eq[s]) ? eq[s] : null])) },
     abilities: [...new Set(list(run.abilities, 'ability'))],
     tools: list(run.tools, 'tool').slice(0, TOOL_CAP),
     powers: [...new Set(list(run.powers, 'power'))].slice(0, POWER_CAP),
@@ -85,8 +105,15 @@ export function migrateRun(run) {
       stock: ids(m.stock), sold: ids(m.sold),
       spinsLeft: Number.isInteger(m.spinsLeft) && m.spinsLeft > 0 ? m.spinsLeft : 0,
       lastSpin: isObj(m.lastSpin) ? m.lastSpin : null,
+      stockPotentials: potMap(m.stockPotentials, ids(m.stock)),
+      awakenCount: Number.isInteger(m.awakenCount) && m.awakenCount > 0 ? m.awakenCount : 0,
+      lastAwaken: isObj(m.lastAwaken) && sanitizePotential(m.lastAwaken.after)
+        ? { before: sanitizePotential(m.lastAwaken.before), after: sanitizePotential(m.lastAwaken.after),
+          gradeUp: !!m.lastAwaken.gradeUp, resonance: !!m.lastAwaken.resonance }
+        : null,
     };
   }
+  if (Array.isArray(run.pendingRewards)) r.pendingPotentials = potMap(run.pendingPotentials, run.pendingRewards);
   delete r.items;
   if (!Array.isArray(run.items)) return r;
   const zone = Number.isFinite(run.zone) ? run.zone : 0;
@@ -129,14 +156,20 @@ export function newRun(characterId, startZone, meta, seed) {
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
   };
-  return owned.filter(u => u.effect.startItem).reduce((r, u) => addItem(r, u.effect.startItem), run);
+  // A starting weapon is a new weapon: it may roll a potential (run rng).
+  return owned.filter(u => u.effect.startItem).reduce((r, u) => {
+    const it = getItem(u.effect.startItem);
+    if (!it || it.kind !== 'weapon') return addItem(r, u.effect.startItem);
+    const out = withRng(r, (rng) => ({ p: rollNewWeaponPotential(rng) }));
+    return { ...addItem(r, u.effect.startItem, out.p), rngState: out.rngState };
+  }, run);
 }
 
 // Gold for killing the current floor's enemy: B.goldPerKill x character.goldMul x product of goldMul hooks.
 export function killGold(run) {
   const ch = CHARACTERS[run.character];
   const boss = run.floor === B.floorsPerZone;
-  const mul = (ch && Number.isFinite(ch.goldMul) ? ch.goldMul : 1) * hookProduct(ownedItems(run), 'goldMul', { run });
+  const mul = (ch && Number.isFinite(ch.goldMul) ? ch.goldMul : 1) * hookProduct(hookItems(run), 'goldMul', { run });
   return Math.round(B.goldPerKill(run.zone, run.floor, boss) * mul);
 }
 
@@ -186,13 +219,27 @@ export function afterBattle(run, won) {
   if (run.status !== 'battle' || !run.battle) return run;
   if (!won) return { ...run, status: 'dead', battle: null };
   const boss = run.floor === B.floorsPerZone;
-  const out = withRng(run, (rng) => ({
-    pendingRewards: rollRewards(rng, { boss, toolsFull: (run.tools || []).length >= TOOL_CAP }, ownedItems(run).map(i => i.id)).map(i => i.id),
-  }));
+  // Weapon cards carry their potential (rolled now, shown on the card, equipped by chooseReward).
+  const out = withRng(run, (rng) => {
+    const pendingRewards = rollRewards(rng, { boss, toolsFull: (run.tools || []).length >= TOOL_CAP }, ownedItems(run).map(i => i.id)).map(i => i.id);
+    return { pendingRewards, pendingPotentials: rollOfferPotentials(rng, pendingRewards) };
+  });
   return {
     ...run, ...out, status: 'reward',
     zonesClearedThisRun: boss && !run.zonesClearedThisRun.includes(run.zone) ? [...run.zonesClearedThisRun, run.zone] : run.zonesClearedThisRun,
   };
+}
+
+// {[weaponId]: potential} for the weapon ids in `ids` that roll one (rollNewWeaponPotential each, in order).
+function rollOfferPotentials(rng, ids) {
+  const out = {};
+  for (const id of ids) {
+    const it = getItem(id);
+    if (!it || it.kind !== 'weapon') continue;
+    const p = rollNewWeaponPotential(rng);
+    if (p) out[id] = p;
+  }
+  return out;
 }
 
 // HP restored when leaving a reward screen (chosen or skipped); owned = ownedItems(run) for floorHealMul hooks.
@@ -203,10 +250,10 @@ export function chooseReward(run, itemId) {
   if (run.status !== 'reward') throw new Error(`chooseReward: status is ${run.status}, not reward`);
   if (itemId !== null && !(run.pendingRewards || []).includes(itemId)) throw new Error(`not an offered reward: ${itemId}`);
   const ch = CHARACTERS[run.character];
-  const hp = run.player.hp + floorHealAmount(run.player, ownedItems(run));
-  const base = itemId === null ? run : addItem(run, itemId);
+  const hp = run.player.hp + floorHealAmount(run.player, hookItems(run));
+  const base = itemId === null ? run : addItem(run, itemId, (run.pendingPotentials || {})[itemId] || null);
   const r = {
-    ...base, pendingRewards: null, battle: null,
+    ...base, pendingRewards: null, pendingPotentials: null, battle: null,
     player: { ...run.player, hp, hintsLeft: ch.hintsPerFloor }, status: 'battle',
   };
   if (run.floor === B.merchantFloor) return openMerchant(r);
@@ -218,11 +265,13 @@ export function chooseReward(run, itemId) {
 // Merchant visit after floor B.merchantFloor (floor stays until shop.leaveMerchant): stock rolled now and saved,
 // so a reload never re-rolls it; spins = B.merchantSpins + Σ extraSpins hooks.
 function openMerchant(run) {
-  const equipped = SLOTS.map(s => (run.equip || {})[s]).filter(Boolean);
-  const spinsLeft = B.merchantSpins + hookSum(ownedItems(run), 'extraSpins', { run });
+  const spinsLeft = B.merchantSpins + hookSum(hookItems(run), 'extraSpins', { run });
   return {
     ...run, status: 'merchant',
-    ...withRng(run, (rng) => ({ merchant: { stock: rollMerchantStock(rng, equipped), sold: [], spinsLeft, lastSpin: null } })),
+    ...withRng(run, (rng) => {
+      const stock = rollMerchantStock(rng, equipIds(run));
+      return { merchant: { stock, sold: [], spinsLeft, lastSpin: null, stockPotentials: rollOfferPotentials(rng, stock), awakenCount: 0, lastAwaken: null } };
+    }),
   };
 }
 

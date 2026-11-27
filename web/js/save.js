@@ -58,7 +58,10 @@ export function loadRun() {
   if (['abilities', 'tools', 'powers'].some(k => has(k) && !idList(r[k]))) return null;
   if (has('gold') && !Number.isFinite(r.gold)) return null;
   if (has('powerUses') && !isObj(r.powerUses)) return null;
-  if (has('equip') && (!isObj(r.equip) || !Object.values(r.equip).every(v => v === null || typeof v === 'string'))) return null;
+  // equip.weapon: a string id (old saves) or {id, potential}; other slots: string ids. Potentials are sanitised by migrateRun.
+  const isWeapon = (v) => v === null || v === undefined || typeof v === 'string' || (isObj(v) && typeof v.id === 'string');
+  if (has('equip') && (!isObj(r.equip) || !isWeapon(r.equip.weapon)
+    || !Object.entries(r.equip).every(([k, v]) => k === 'weapon' || v === null || typeof v === 'string'))) return null;
   if (!['hp', 'maxHp', 'atk'].every(k => Number.isFinite(r.player[k]))) return null;
   if (!Object.prototype.hasOwnProperty.call(CHARACTERS, r.character)) return null;
   if (!isZone(r.zone) || !Number.isInteger(r.floor) || r.floor < 1 || r.floor > B.floorsPerZone) return null;

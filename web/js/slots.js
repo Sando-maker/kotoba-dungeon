@@ -1,7 +1,7 @@
 // Merchant slot machine. Pure and deterministic with the run rng; the result is written into the run
 // (merchant.lastSpin, gold, spinsLeft) so callers save it BEFORE animating — a reload can never re-roll.
 import { ITEMS, hookProduct } from './items.js';
-import { addItem, withRng, POWER_CAP, ownedItems } from './run.js';
+import { addItem, withRng, POWER_CAP, hookItems } from './run.js';
 
 export const SYMBOLS = ['cherry', 'bell', 'diamond', 'star', 'seven', 'guardian'];
 // Each of the 3 reels draws independently with these weights (total 26).
@@ -57,7 +57,7 @@ export function pickPowerId(rng, ownedPowerIds = [], pool = ITEMS) {
 
 // Why the machine cannot spin ('status' | 'spins' | 'gold'), or null.
 // Π slotPairMul hooks of the run's owned items (golden_spirit ×1.5); spin() and the UI pay table use it.
-export const pairMulOf = (run) => hookProduct(ownedItems(run), 'slotPairMul', { run });
+export const pairMulOf = (run) => hookProduct(hookItems(run), 'slotPairMul', { run });
 
 export function canSpin(run) {
   if (run.status !== 'merchant' || !run.merchant) return 'status';
