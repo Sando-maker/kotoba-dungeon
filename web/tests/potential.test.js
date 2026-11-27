@@ -1,5 +1,5 @@
 import { test, assert, assertEq } from './harness.js';
-import { makeRng } from '../js/rng.js';
+import { makeRng, rngFromState } from '../js/rng.js';
 import { getItem } from '../js/items.js';
 import { CHARACTERS } from '../js/characters.js';
 import { defaultMeta, buyUnlock } from '../js/meta.js';
@@ -207,10 +207,24 @@ test('awaken: grade-up odds 15% / 6% / 2%, legendary stays, lines rerolled at th
 test('awaken: lastAwaken.resonance flags a triple-resonance result', () => {
   const m = { ...toMerchant(3, 0, (r) => equipItem(r, 'iron_sword')), gold: 1e9 };
   const leg = equipItem(m, 'iron_sword', rollPotential(makeRng(9), 'legendary'));
-  let found = null;
-  for (let s = 1; s < 20000 && !found; s++) { const r = awaken({ ...leg, rngState: s }); if (r.merchant.lastAwaken.resonance) found = r; }
-  assert(found, 'some seed resonates');
+  // A legendary stone has no grade-up roll, so the roll is exactly rollPotential(rngFromState(seed), 'legendary'):
+  // pick the seed by checking that cheap pure roll (independent of the line weights/values) and awaken with it.
+  let seed = null;
+  for (let s = 1; s < 1e6 && seed === null; s++) if (isTripleResonance(rollPotential(rngFromState(s), 'legendary'))) seed = s;
+  assert(seed !== null, 'some seed resonates');
+  const found = awaken({ ...leg, rngState: seed });
+  assertEq(found.merchant.lastAwaken.resonance, true);
+  assertEq(found.merchant.lastAwaken.after, rollPotential(rngFromState(seed), 'legendary'));
   assert(isTripleResonance(weaponOf(found).potential));
+  // and a non-resonant result is not flagged
+  const plain = awaken({ ...leg, rngState: seed + 1 });
+  assertEq(plain.merchant.lastAwaken.resonance, isTripleResonance(weaponOf(plain).potential));
+  // a directly built resonant result survives a migrate (save/load) with its flag
+  const res = pot('legendary', [L('atk_pct', 'legendary'), L('atk_pct', 'unique'), L('atk_pct', 'legendary')]);
+  const built = { ...found, equip: { ...found.equip, weapon: { id: 'iron_sword', potential: res } },
+    merchant: { ...found.merchant, lastAwaken: { before: null, after: res, gradeUp: false, resonance: true } } };
+  const mg = migrateRun(JSON.parse(JSON.stringify(built)));
+  assertEq(mg.merchant.lastAwaken.resonance, true); assert(isTripleResonance(weaponOf(mg).potential));
 });
 
 test('awaken result is saved and survives a reload unchanged (no re-roll)', () => sandbox(() => {

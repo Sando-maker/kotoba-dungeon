@@ -4,9 +4,10 @@ import { B } from '../js/balance.js';
 import { CHARACTERS } from '../js/characters.js';
 import { defaultMeta } from '../js/meta.js';
 import { ITEMS, getItem, rollRewards } from '../js/items.js';
-import { POWERS, GREEK_POWER_IDS, PANDORA_ODDS, powerUsesLeft } from '../js/powers.js';
+import { POWERS, GREEK_POWER_IDS, PANDORA_ODDS, powerUsesLeft, ZEUS_BOLT_MUL, HERMES_FAST_MUL, ARTEMIS_BOSS_MUL, POSEIDON_ATK_MUL,
+  BURN_ATK_MUL, MIDAS_GOLD_MUL, MIDAS_PRICE_MUL, PANDORA_BOSS_FRAC } from '../js/powers.js';
 import { merchantPrice } from '../js/shop.js';
-import { awakenCost } from '../js/potential.js';
+import { awakenCost, AWAKEN_BASE } from '../js/potential.js';
 import { priceOf } from '../js/items.js';
 import { answerFrac } from '../js/qtimer.js';
 import { startBattle, setQuestion, answer } from '../js/combat.js';
@@ -391,29 +392,31 @@ test('greek: an old battle without the new fields answers fine with every Greek 
   const own = P('zeus_bolt', 'athena_aegis', 'hermes_wings', 'artemis_hunt', 'hades_pact', 'prometheus_fire', 'midas_touch');
   const b = withQ({ player: mkPlayer(), enemy: mkEnemy(), combo: 0, question: null, log: [] });
   const c = answer(b, 0, { item: q, character: CHARACTERS.adventurer, ownedItems: own });
-  assertEq(c.result.damageDealt, 10 + 4);
+  assertEq(c.result.damageDealt, 10 + Math.round(10 * ZEUS_BOLT_MUL));
   const w = answer(b, 1, { item: q, character: CHARACTERS.adventurer, ownedItems: own });
-  assertEq(w.result.damageTaken, 7); assertEq(w.battle.aegisHits, 1); assertEq(w.battle.burnStacks, 1); assertEq(w.result.burn, 2);
+  assertEq(w.result.damageTaken, 7); assertEq(w.battle.aegisHits, 1); assertEq(w.battle.burnStacks, 1); assertEq(w.result.burn, Math.round(10 * BURN_ATK_MUL));
   assertEq(w.battle.petrifyTurns, 0);
 });
 
 // ---------- zeus_bolt ----------
-test('zeus_bolt: a correct answer adds a bolt of round(atk x 0.4) after the main hit', () => {
+test('zeus_bolt: a correct answer adds a bolt of round(atk x ZEUS_BOLT_MUL) after the main hit', () => {
   const own = P('zeus_bolt');
+  const bolt = Math.round(10 * ZEUS_BOLT_MUL);
+  assert(bolt > 0);
   const c = answer(fresh(), 0, mkCtx({ ownedItems: own }));
-  assertEq(c.result.hits, [10]); assertEq(c.result.bolt, 4); assertEq(c.result.damageDealt, 14);
+  assertEq(c.result.hits, [10]); assertEq(c.result.bolt, bolt); assertEq(c.result.damageDealt, 10 + bolt);
   const w = answer(fresh(), 1, mkCtx({ ownedItems: own }));
   assertEq(w.result.bolt, 0); assertEq(w.result.damageDealt, 0);
   const dead = answer(fresh({}, { hp: 5 }), 0, mkCtx({ ownedItems: own }));
   assertEq(dead.result.bolt, 0); assertEq(dead.result.hits, [10]); assert(dead.result.killed);
   const odd = answer(fresh({ atk: 13 }), 0, mkCtx({ ownedItems: own }));
-  assertEq(odd.result.bolt, 5);
+  assertEq(odd.result.bolt, Math.round(13 * ZEUS_BOLT_MUL));
   // void_moment wrong-answer attack is not a correct answer: no bolt
   const er = answer(fresh({}, {}, { powerFx: { erased: true } }), 1, mkCtx({ ownedItems: own }));
   assertEq(er.result.bolt, 0); assertEq(er.result.damageDealt, 10);
   // with eternal_hush: both hits, then the bolt
   const hu = answer(fresh({}, {}, { powerFx: { hush: true, noTimer: true } }), 0, mkCtx({ ownedItems: P('zeus_bolt', 'eternal_hush') }));
-  assertEq(hu.result.hits, [10, 11]); assertEq(hu.result.bolt, 4); assertEq(hu.result.damageDealt, 25);
+  assertEq(hu.result.hits, [10, 11]); assertEq(hu.result.bolt, bolt); assertEq(hu.result.damageDealt, 21 + bolt);
 });
 
 // ---------- athena_aegis ----------
@@ -451,11 +454,13 @@ test('athena_aegis order: void evasion first, then aegis, then rogue dodge, then
 });
 
 // ---------- hermes_wings ----------
-test('hermes_wings: time x1.4; a correct answer in the first half of the limit deals x1.3', () => {
+test('hermes_wings: time x1.4; a correct answer in the first half of the limit deals x HERMES_FAST_MUL', () => {
   const own = P('hermes_wings');
   assertEq(getItem('hermes_wings').hooks.timeMul({}), 1.4);
   const dmg = (frac, idx = 0, extra = {}) => answer(fresh({}, {}, extra), idx, mkCtx({ ownedItems: own, answerFrac: frac })).result.damageDealt;
-  assertEq(dmg(0.3), 13); assertEq(dmg(0.5), 13); assertEq(dmg(0.51), 10); assertEq(dmg(undefined), 10); assertEq(dmg(NaN), 10);
+  const fast = Math.round(10 * HERMES_FAST_MUL);
+  assert(fast > 10);
+  assertEq(dmg(0.3), fast); assertEq(dmg(0.5), fast); assertEq(dmg(0.51), 10); assertEq(dmg(undefined), 10); assertEq(dmg(NaN), 10);
   assertEq(dmg(0.1, 1, { powerFx: { erased: true } }), 10, 'void_moment wrong hit gets no bonus');
   assertEq(answer(fresh(), 0, mkCtx({ answerFrac: 0.1 })).result.damageDealt, 10, 'needs the power');
 });
@@ -490,18 +495,20 @@ test('medusa_gaze: 2 petrified answers (no enemy damage), counter ticks on every
 });
 
 // ---------- artemis_hunt ----------
-test('artemis_hunt: x1.6 damage against bosses only', () => {
+test('artemis_hunt: x ARTEMIS_BOSS_MUL damage against bosses only', () => {
   const own = P('artemis_hunt');
-  assertEq(answer(fresh({}, { boss: true }), 0, mkCtx({ ownedItems: own })).result.damageDealt, 16);
+  assertEq(answer(fresh({}, { boss: true }), 0, mkCtx({ ownedItems: own })).result.damageDealt, Math.round(10 * ARTEMIS_BOSS_MUL));
+  assert(ARTEMIS_BOSS_MUL > 1);
   assertEq(answer(fresh(), 0, mkCtx({ ownedItems: own })).result.damageDealt, 10);
 });
 
 // ---------- poseidon_wave ----------
-test('poseidon_wave: immediate atk x3; a kill runs the normal kill flow; once per battle', () => {
+test('poseidon_wave: immediate atk x POSEIDON_ATK_MUL; a kill runs the normal kill flow; once per battle', () => {
   const r = setEnemy(battleRun(['poseidon_wave']), { hp: 1000, maxHp: 1000 });
   const atk = r.battle.player.atk;
   const w = activatePower(r, 'poseidon_wave');
-  assertEq(w.battle.enemy.hp, 1000 - atk * 3); assertEq(w.lastPower, { id: 'poseidon_wave', damage: atk * 3, killed: false });
+  const wave = Math.round(atk * POSEIDON_ATK_MUL);
+  assertEq(w.battle.enemy.hp, 1000 - wave); assertEq(w.lastPower, { id: 'poseidon_wave', damage: wave, killed: false });
   assertEq(w.status, 'battle'); assertEq(w.powerUses.poseidon_wave, 1);
   assert(activatePower(w, 'poseidon_wave') === w, 'once per battle');
   const low = setEnemy(battleRun(['poseidon_wave']), { hp: 5 });
@@ -558,16 +565,18 @@ test('hades_pact via run: once per run, max hp penalty persists in run.player ac
 });
 
 // ---------- prometheus_fire ----------
-test('prometheus_fire: wrong/timeout adds a burn stack (max 3); every answer burns stacks x round(atk x 0.15)', () => {
+test('prometheus_fire: wrong/timeout adds a burn stack (max 3); every answer burns stacks x round(atk x BURN_ATK_MUL)', () => {
   const own = P('prometheus_fire');
+  const u = Math.round(10 * BURN_ATK_MUL);
+  assert(u > 0);
   let b = fresh();
   const burns = [];
   for (let i = 0; i < 4; i++) { const r = answer(withQ(b), i % 2 ? null : 1, mkCtx({ ownedItems: own })); burns.push(r.result.burn); b = r.battle; }
-  assertEq(burns, [2, 4, 6, 6]); assertEq(b.burnStacks, 3);
+  assertEq(burns, [u, 2 * u, 3 * u, 3 * u]); assertEq(b.burnStacks, 3);
   const c = answer(withQ(b), 0, mkCtx({ ownedItems: own }));
-  assertEq(c.result.burn, 6); assertEq(c.result.damageDealt, 16); assertEq(c.battle.burnStacks, 3);
+  assertEq(c.result.burn, 3 * u); assertEq(c.result.damageDealt, 10 + 3 * u); assertEq(c.battle.burnStacks, 3);
   // a burn kill happens before the enemy attacks (enemy dies first)
-  const k = answer(fresh({}, { hp: 2 }), 1, mkCtx({ ownedItems: own }));
+  const k = answer(fresh({}, { hp: u }), 1, mkCtx({ ownedItems: own }));
   assertEq(k.result.killed, true); assertEq(k.result.damageTaken, 0);
   // no power -> no stacks, no burn
   const none = answer(fresh(), 1, mkCtx());
@@ -577,22 +586,22 @@ test('prometheus_fire: wrong/timeout adds a burn stack (max 3); every answer bur
 });
 
 // ---------- midas_touch ----------
-test('midas_touch: gold x1.8; merchant prices and awakening x0.8 (x character priceMul)', () => {
+test('midas_touch: gold x MIDAS_GOLD_MUL; merchant prices and awakening x MIDAS_PRICE_MUL (x character priceMul)', () => {
   const base = battleRun([]);
   const m = battleRun(['midas_touch']);
-  assertEq(killGold(m), Math.round(B.goldPerKill(m.zone, m.floor, false) * 1.8));
+  assertEq(killGold(m), Math.round(B.goldPerKill(m.zone, m.floor, false) * MIDAS_GOLD_MUL));
   const both = battleRun(['midas_touch', 'golden_spirit']);
-  assertEq(killGold(both), Math.round(B.goldPerKill(m.zone, m.floor, false) * 3.6));
+  assertEq(killGold(both), Math.round(B.goldPerKill(m.zone, m.floor, false) * 2 * MIDAS_GOLD_MUL));
   assert(killGold(base) < killGold(m));
   const mr = merchantRun(1, 100);
   const id = mr.merchant.stock[0];
   const it = getItem(id);
-  assertEq(merchantPrice({ ...mr, powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * 0.8)));
-  assertEq(merchantPrice({ ...mr, character: 'rogue', powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * 0.9 * 0.8)));
+  assertEq(merchantPrice({ ...mr, powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * MIDAS_PRICE_MUL)));
+  assertEq(merchantPrice({ ...mr, character: 'rogue', powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * 0.9 * MIDAS_PRICE_MUL)));
   assertEq(merchantPrice(mr, id), priceOf(it, mr.zone));
-  assertEq(awakenCost(mr), 20);
-  assertEq(awakenCost({ ...mr, powers: ['midas_touch'] }), 16);
-  assertEq(awakenCost({ ...mr, character: 'rogue', powers: ['midas_touch'] }), 14);
+  assertEq(awakenCost(mr), AWAKEN_BASE);
+  assertEq(awakenCost({ ...mr, powers: ['midas_touch'] }), Math.round(AWAKEN_BASE * MIDAS_PRICE_MUL));
+  assertEq(awakenCost({ ...mr, character: 'rogue', powers: ['midas_touch'] }), Math.round(AWAKEN_BASE * 0.9 * MIDAS_PRICE_MUL));
 });
 
 // ---------- pandora_box ----------
@@ -649,7 +658,7 @@ test('pandora_box: boss "kill" takes 40% of max hp; gold with an empty purse pay
   for (let s = 1; s < 400 && !seed; s++) if (activatePower({ ...r, rngState: s }, 'pandora_box').lastPower.outcome === 'kill') seed = s;
   const max = r.battle.enemy.maxHp;
   const k = activatePower({ ...r, rngState: seed }, 'pandora_box');
-  assertEq(k.status, 'battle'); assertEq(k.battle.enemy.hp, max - Math.round(max * 0.4)); assertEq(k.lastPower.damage, Math.round(max * 0.4));
+  assertEq(k.status, 'battle'); assertEq(k.battle.enemy.hp, max - Math.round(max * PANDORA_BOSS_FRAC)); assertEq(k.lastPower.damage, Math.round(max * PANDORA_BOSS_FRAC));
   assertEq(k.lastPower.killed, false);
   const g0 = battleRun(['pandora_box']);
   let gs = 0;
@@ -675,5 +684,5 @@ test('greek interactions: void_moment + petrify, aegis + undying_oath, rewind be
   assertEq(s.res.result.hades, true); assertEq(s.run.status, 'battle'); assertEq(s.run.powerUses.hades_pact, 1);
   // zeus + artemis on a boss: the bolt is flat atk-based (no multipliers)
   const z = answer(fresh({}, { boss: true }), 0, mkCtx({ ownedItems: P('zeus_bolt', 'artemis_hunt') }));
-  assertEq(z.result.damageDealt, 16 + 4);
+  assertEq(z.result.damageDealt, Math.round(10 * ARTEMIS_BOSS_MUL) + Math.round(10 * ZEUS_BOLT_MUL));
 });

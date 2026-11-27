@@ -15,14 +15,14 @@ export const GRADE_NAMES = { rare: '레어', epic: '에픽', unique: '유니크'
 
 // values: [rare, epic, unique, legendary]; weight: relative roll weight (total 100, atk_pct = 20%).
 export const LINE_TYPES = {
-  atk_pct: { label: '공격력 %', weight: 20, values: [0.06, 0.12, 0.2, 0.31] },
+  atk_pct: { label: '공격력 %', weight: 20, values: [0.04, 0.08, 0.14, 0.31] },
   combo_pct: { label: '콤보당 공격력 %', weight: 12, values: [0.01, 0.015, 0.02, 0.03] },
   time_pct: { label: '제한시간 %', weight: 10, values: [0.08, 0.15, 0.25, 0.4] },
   gold_pct: { label: '골드 %', weight: 10, values: [0.1, 0.2, 0.35, 0.5] },
-  taken_pct: { label: '받는 피해 감소 %', weight: 12, values: [0.04, 0.08, 0.12, 0.18] },
-  type_pct: { label: '문제 유형 데미지 %', weight: 14, values: [0.12, 0.25, 0.4, 0.6] },
-  heal_on_kill: { label: '처치 시 체력 회복 %', weight: 10, values: [0.03, 0.06, 0.1, 0.15] },
-  boss_pct: { label: '보스 데미지 %', weight: 12, values: [0.1, 0.2, 0.35, 0.5] },
+  taken_pct: { label: '받는 피해 감소 %', weight: 12, values: [0.03, 0.05, 0.08, 0.12] },
+  type_pct: { label: '문제 유형 데미지 %', weight: 14, values: [0.08, 0.16, 0.28, 0.45] },
+  heal_on_kill: { label: '처치 시 체력 회복 %', weight: 10, values: [0.02, 0.03, 0.05, 0.08] },
+  boss_pct: { label: '보스 데미지 %', weight: 12, values: [0.08, 0.16, 0.28, 0.45] },
 };
 // type_pct targets: question types each qtype covers.
 export const QTYPES = {
@@ -42,8 +42,8 @@ export const NEW_WEAPON_POTENTIAL_P = 0.25;
 export const RESONANCE_MUL = 1.5;
 // Awakening cost: round(AWAKEN_BASE × (1 + 0.5 × zone) × character priceMul × power priceMul (midas_touch))
 //   × (1 + uses this merchant visit);
-// the base equals a common item's price (zone 0: 20, 40, 60…; zone 4: 60, 120…).
-export const AWAKEN_BASE = 20;
+// the base is two common items' price (zone 0: 40, 80, 120…; zone 4: 120, 240…), tuned with the balance simulator.
+export const AWAKEN_BASE = 40;
 
 const gIdx = (g) => GRADES.indexOf(g);
 const lowerGrade = (g) => GRADES[Math.max(0, gIdx(g) - 1)];
