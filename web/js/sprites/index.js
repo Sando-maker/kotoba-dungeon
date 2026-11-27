@@ -4,9 +4,11 @@ import { PALETTE, PALETTE_KEYS } from './palette.js';
 import { CHARACTER_SPRITES } from './characters.js';
 import { MONSTER_SPRITES } from './monsters.js';
 import { BOSS_SPRITES } from './bosses.js';
+import { POWER_SPRITES } from './powers.js';
+import { SYMBOL_SPRITES } from './symbols.js';
 import { h } from '../uikit.js';
 
-export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...BOSS_SPRITES };
+export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...BOSS_SPRITES, ...POWER_SPRITES, ...SYMBOL_SPRITES };
 
 // Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.
 const ENEMY_KEYS = {
@@ -16,9 +18,14 @@ const ENEMY_KEYS = {
   '킹 슬라임': 'king_slime', '버섯 대왕': 'mushroom_king',
   '고블린 대장': 'goblin_chief', '대왕 거미': 'giant_spider',
   '용': 'dragon', '마왕': 'demon_lord',
+  '달팽이': 'snail', '두더지': 'mole', '나무 정령': 'treant', '미믹 상자': 'mimic', '해골 기사': 'skeleton_knight', '하피': 'harpy',
+  '거대 달팽이 여왕': 'snail_queen', '용암 마인': 'lava_fiend',
 };
 
 export function spriteKeyForCharacter(id) { return CHARACTER_SPRITES[id] ? id : 'adventurer'; }
+// Power spirit (powers.js id) -> 'power_<id>'; slot symbol (slots.js SYMBOLS) -> 'slot_<symbol>'; unknown -> null.
+export function spriteKeyForPower(id) { return POWER_SPRITES[`power_${id}`] ? `power_${id}` : null; }
+export function spriteKeyForSymbol(sym) { return SYMBOL_SPRITES[`slot_${sym}`] ? `slot_${sym}` : null; }
 export function spriteKeyForEnemy(name) {
   const key = Object.prototype.hasOwnProperty.call(ENEMY_KEYS, name) ? ENEMY_KEYS[name] : null;
   return key && SPRITES[key] ? key : null;

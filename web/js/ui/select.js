@@ -4,7 +4,7 @@ import { META_UNLOCKS } from '../meta.js';
 import { spriteEl, spriteKeyForCharacter } from '../sprites/index.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
 
-const ORDER = ['adventurer', 'skeleton', 'robot'];
+const ORDER = ['adventurer', 'skeleton', 'robot', 'mage', 'rogue', 'archer'];
 
 export function render(root, state, actions) {
   const { meta, sel } = state;
@@ -20,6 +20,11 @@ export function render(root, state, actions) {
       if (c.revives) tags.push(`부활 ${c.revives}회`);
       if (c.comboCap !== B.comboCap) tags.push(`콤보 최대 ×${c.comboCap}`);
       if (c.wrongNoteBonus !== 1) tags.push(`오답노트 ×${c.wrongNoteBonus}`);
+      if (c.goldMul !== 1) tags.push(`골드 ×${c.goldMul}`);
+      if (c.priceMul !== 1) tags.push(`가격 ×${c.priceMul}`);
+      if (c.barrierPerBattle) tags.push('마력 방벽');
+      if (c.firstWrongDodge) tags.push('첫 오답 회피');
+      if (c.firstStrikeMul !== 1) tags.push(`선제 사격 ×${c.firstStrikeMul}`);
       return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
         h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, spriteEl(spriteKeyForCharacter(id), { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
         h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
@@ -57,7 +62,8 @@ export function render(root, state, actions) {
         h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name} · 구역 ${sel.zone} ${ZONES[sel.zone].short}`)))));
 
   actions.setKeys((e) => {
-    const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+    const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    const n = m && Number(m[1]) <= ORDER.length ? Number(m[1]) - 1 : undefined;
     if (n !== undefined) { actions.selChar(ORDER[n]); return true; }
     if (e.key === 'Enter') { actions.startRun(); return true; }
     if (e.key === 'Escape') { actions.go('title'); return true; }

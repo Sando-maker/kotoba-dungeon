@@ -16,13 +16,13 @@ const P = (id, name, active, usesPer, uses, desc, hooks) =>
   ({ id, kind: 'power', rarity: 'legendary', active, usesPer, uses, name, desc, ...(hooks ? { hooks } : {}) });
 
 export const POWERS = [
-  P('still_world', '정지된 세계', true, 'battle', 1,
+  P('still_world', '영겁의 정적', true, 'battle', 1,
     '이번 문제의 제한시간이 멈추고, 정답을 맞히면 공격이 한 번 더 들어간다. 전투마다 1회.'),
-  P('erased_seconds', '삭제된 5초', true, 'battle', 1,
+  P('erased_seconds', '공백의 순간', true, 'battle', 1,
     '다음 한 번의 답에서 적의 공격을 모두 피하고, 틀려도 내 공격이 들어간다. 전투마다 1회.'),
   P('rewind_hand', '되감는 시계바늘', false, 'run', 1,
     '쓰러지는 순간 이번 전투를 시작할 때의 체력으로 되돌아간다. 런마다 1회.'),
-  P('golden_guardian', '황금 수호령', false, null, null,
+  P('golden_guardian', '황금 정령', false, null, null,
     '얻는 골드 ×2, 슬롯머신 2개 일치 배당 ×1.5.', { goldMul: () => 2, slotPairMul: () => 1.5 }),
   P('thousand_fists', '천 개의 주먹', false, null, null,
     '정답마다 콤보 5당 1번씩 추가 타격이 들어간다(각각 그 정답 데미지의 30%).'),

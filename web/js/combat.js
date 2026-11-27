@@ -5,14 +5,14 @@ import { powerUsesLeft } from './powers.js';
 
 // name/emoji pools by zone tier (tier = min(2, floor(zone/2))).
 export const MONSTERS = [
-  [['슬라임', '🟢'], ['박쥐', '🦇'], ['쥐', '🐀'], ['버섯', '🍄']],
-  [['고블린', '👺'], ['늑대', '🐺'], ['거미', '🕷️'], ['뱀', '🐍']],
-  [['오거', '👹'], ['유령', '👻'], ['전갈', '🦂'], ['골렘', '🗿']],
+  [['슬라임', '🟢'], ['박쥐', '🦇'], ['쥐', '🐀'], ['버섯', '🍄'], ['달팽이', '🐌'], ['두더지', '🐹']],
+  [['고블린', '👺'], ['늑대', '🐺'], ['거미', '🕷️'], ['뱀', '🐍'], ['나무 정령', '🌳'], ['미믹 상자', '📦']],
+  [['오거', '👹'], ['유령', '👻'], ['전갈', '🦂'], ['골렘', '🗿'], ['해골 기사', '💀'], ['하피', '🦅']],
 ];
 export const BOSSES = [
-  [['킹 슬라임', '👑'], ['버섯 대왕', '🍄']],
+  [['킹 슬라임', '👑'], ['버섯 대왕', '🍄'], ['거대 달팽이 여왕', '🐌']],
   [['고블린 대장', '👺'], ['대왕 거미', '🕸️']],
-  [['용', '🐉'], ['마왕', '😈']],
+  [['용', '🐉'], ['마왕', '😈'], ['용암 마인', '🔥']],
 ];
 
 export function makeEnemy(zone, floor, rng) {
@@ -24,9 +24,11 @@ export function makeEnemy(zone, floor, rng) {
 }
 
 // Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),
-// bombs (fuse_spirit, 0..MAX_BOMBS). Battles saved before powers lack them; answer() defaults them.
+// bombs (fuse_spirit, 0..MAX_BOMBS). Character state: turns (answers so far; archer first strike when 0),
+// barriersUsed (mage barrier), dodgeUsed (rogue). Older saved battles lack some; answer() defaults them.
 export function startBattle(player, enemy) {
-  return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0 };
+  return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0,
+    turns: 0, barriersUsed: 0, dodgeUsed: false };
 }
 export const MAX_BOMBS = 3;
 export const BOMB_ATK_MUL = 3;
@@ -48,6 +50,9 @@ export const damageTaken = (atk, ownedItems, hookCtx) =>
 // ctx: {item, isWrongNote, character, ownedItems, powerUses} (powerUses = run.powerUses, for limited passives).
 // Order on a hit: the player's attack first (enemy dies first), then the enemy attack on a wrong answer; a lethal
 // hit is absorbed by undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else death.
+// Correct answers are scaled by character.typeMul[item.type] and, on a battle's first question, firstStrikeMul.
+// Before the enemy attack lands: erased_seconds evasion, then the rogue's first-wrong dodge (once per battle),
+// then the mage barrier (negates the first damage > 0 per battle). None of these spend each other.
 // result.powersUsed lists limited powers spent here (run.onAnswered adds them to run.powerUses).
 // battle.powerFx is always cleared: activation effects last exactly one answer (incl. timeouts).
 export function answer(battle, choiceIndex, ctx) {
@@ -63,8 +68,16 @@ export function answer(battle, choiceIndex, ctx) {
   let enemy = { ...battle.enemy };
   let bombs = Number.isInteger(battle.bombs) ? battle.bombs : 0;
   const log = battle.log.slice();
+  const turns = Number.isInteger(battle.turns) ? battle.turns : 0;
+  let barriersUsed = Number.isInteger(battle.barriersUsed) ? battle.barriersUsed : 0;
+  let dodgeUsed = !!battle.dodgeUsed;
   const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
-    hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [] };
+    hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [],
+    firstStrike: false, dodged: false, barrier: false };
+  const typeMul = correct && item && character.typeMul && Number.isFinite(character.typeMul[item.type]) ? character.typeMul[item.type] : 1;
+  const strikeMul = correct && turns === 0 && Number.isFinite(character.firstStrikeMul) ? character.firstStrikeMul : 1;
+  result.firstStrike = strikeMul !== 1;
+  const charMul = typeMul * strikeMul;
   let combo;
   const strike = (dmg) => { const d = Math.max(0, dmg); enemy.hp = Math.max(0, enemy.hp - d); result.damageDealt += d; return d; };
   // One attack at combo `c`: atk x comboMul x Π damageMul x wrong-note bonus; instakill hooks only on correct answers.
@@ -72,7 +85,7 @@ export function answer(battle, choiceIndex, ctx) {
     const hc = { ...hookCtx, combo: c };
     const comboMul = Math.min(1 + c * character.comboBonus, comboCapOf(character, ownedItems));
     const mul = hooks.reduce((m, h) => m * (h.damageMul ? h.damageMul(hc) : 1), 1);
-    let dmg = Math.round(player.atk * comboMul * mul * noteMul);
+    let dmg = Math.round(player.atk * comboMul * mul * noteMul * charMul);
     if (allowInstakill && hooks.some(h => h.instakill && h.instakill(hc))) dmg = Math.max(dmg, enemy.hp);
     return dmg;
   };
@@ -85,17 +98,18 @@ export function answer(battle, choiceIndex, ctx) {
     combo = correct ? battle.combo + 1 : battle.combo;
     if (correct) {
       result.expMul = noteMul;
+      if (result.firstStrike) log.push('선제 사격!');
       log.push(`정답! ${enemy.name}에게 ${first} 데미지 (콤보 ${combo})`);
     } else {
       log.push(choiceIndex === null ? '시간 초과!' : '오답!');
-      log.push(`삭제된 5초: ${enemy.name}에게 ${first} 데미지`);
+      log.push(`공백의 순간: ${enemy.name}에게 ${first} 데미지`);
     }
     if (correct && fx.stillWorld && enemy.hp > 0) {
       // still_world: one more full turn — an independent hit at the next combo step.
       const second = strike(hitAt(combo, noteMul, true));
       result.hits.push(second);
       combo += 1;
-      log.push(`정지된 세계: ${enemy.name}에게 ${second} 추가 데미지 (콤보 ${combo})`);
+      log.push(`영겁의 정적: ${enemy.name}에게 ${second} 추가 데미지 (콤보 ${combo})`);
     }
     if (correct && owned.has('thousand_fists')) {
       const n = Math.floor(combo / FIST_EVERY);
@@ -122,11 +136,20 @@ export function answer(battle, choiceIndex, ctx) {
       const d = strike(extra);
       log.push(`${enemy.name}에게 ${d} 반격 데미지`);
     }
+    const rawTaken = enemy.hp > 0 ? damageTaken(enemy.atk, ownedItems, hookCtx) : 0;
     if (enemy.hp > 0 && fx.erased) {
       result.evaded = true;
       log.push(`${enemy.name}의 공격을 피했다`);
+    } else if (enemy.hp > 0 && character.firstWrongDodge && !dodgeUsed) {
+      dodgeUsed = true;
+      result.dodged = true;
+      log.push(`날렵하게 ${enemy.name}의 공격을 피했다`);
+    } else if (enemy.hp > 0 && rawTaken > 0 && barriersUsed < (character.barrierPerBattle || 0)) {
+      barriersUsed += 1;
+      result.barrier = true;
+      log.push(`마력 방벽이 ${enemy.name}의 공격을 막았다`);
     } else if (enemy.hp > 0) {
-      const taken = damageTaken(enemy.atk, ownedItems, hookCtx);
+      const taken = rawTaken;
       result.damageTaken = taken;
       player.hp -= taken;
       log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
@@ -165,7 +188,7 @@ export function answer(battle, choiceIndex, ctx) {
     }
   }
   if (enemy.hp <= 0) { result.killed = true; log.push(`${enemy.name} 처치!`); }
-  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs }, result };
+  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1, barriersUsed, dodgeUsed }, result };
 }
 
 export function useTool(battle, itemId, rng) {

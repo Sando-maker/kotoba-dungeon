@@ -1,12 +1,16 @@
 // Debug gallery (?debug=sprites): every sprite at x3, idle animating; characters also show the attack frame.
+// Sections: characters, monsters, bosses, power spirits, slot symbols.
 // Optional &scale=N to inspect pixels, &only=key1,key2 to show just those sprites.
 import { h } from '../uikit.js';
 import { CHARACTERS } from '../characters.js';
 import { MONSTERS, BOSSES } from '../combat.js';
-import { SPRITES, spriteEl, spriteKeyForCharacter, spriteKeyForEnemy } from '../sprites/index.js';
+import { POWERS } from '../powers.js';
+import { SYMBOLS } from '../slots.js';
+import { SPRITES, spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol } from '../sprites/index.js';
 
 const params = new URLSearchParams(location.search);
 const only = params.get('only') ? params.get('only').split(',') : null;
+const SYMBOL_NAMES = { cherry: '체리', bell: '종', diamond: '다이아', star: '별', seven: '세븐', guardian: '정령' };
 
 function card(key, name, scale, withAttack) {
   if (only && !only.includes(key)) return null;
@@ -34,5 +38,9 @@ export function render(root, state, actions) {
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '몬스터'),
       h('div', { class: 'gallery-grid' }, enemies(MONSTERS))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),
-      h('div', { class: 'gallery-grid' }, enemies(BOSSES)))));
+      h('div', { class: 'gallery-grid' }, enemies(BOSSES))),
+    h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '정령(권능)'),
+      h('div', { class: 'gallery-grid' }, POWERS.map(p => card(spriteKeyForPower(p.id), p.name, scale, false)))),
+    h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '슬롯 그림'),
+      h('div', { class: 'gallery-grid' }, SYMBOLS.map(s => card(spriteKeyForSymbol(s), SYMBOL_NAMES[s] || s, scale, false))))));
 }

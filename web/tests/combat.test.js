@@ -3,7 +3,7 @@ import { makeRng } from '../js/rng.js';
 import { B } from '../js/balance.js';
 import { CHARACTERS } from '../js/characters.js';
 import { getItem } from '../js/items.js';
-import { startBattle, setQuestion, answer, makeEnemy, useTool, useHint, comboCapOf } from '../js/combat.js';
+import { startBattle, setQuestion, answer, makeEnemy, useTool, useHint, comboCapOf, MONSTERS, BOSSES } from '../js/combat.js';
 
 const mkPlayer = (o = {}) => ({ hp: 100, maxHp: 100, atk: 10, revivesLeft: 0, hintsLeft: 1, ...o });
 const mkEnemy = (o = {}) => ({ name: '슬라임', emoji: '🟢', hp: 1000, maxHp: 1000, atk: 7, boss: false, ...o });
@@ -203,4 +203,105 @@ test('combo charm raises the combo cap', () => {
   for (let i = 0; i < 20; i++) { const r = answer(b, 0, mkCtx({ ownedItems: [getItem('combo_charm')] })); last = r.result.damageDealt; b = withQ(r.battle); }
   assertEq(last, 25);
   assertEq(comboCapOf(CHARACTERS.adventurer, [getItem('combo_charm')]), 2.5);
+});
+
+// ---------- new characters (mage / rogue / archer) ----------
+const kanjiQ = { id: 'k1', type: 'kanji_on', answer: 'A' };
+test('characters: mage/rogue/archer exist with their fields; old ones get neutral defaults', () => {
+  const { mage, rogue, archer, adventurer } = CHARACTERS;
+  assertEq([mage.name, rogue.name, archer.name], ['마법사', '도적', '궁수']);
+  assertEq(mage.hpMul, 0.8); assertEq(mage.barrierPerBattle, 1);
+  for (const t of ['writing', 'kanji_on', 'kanji_kun', 'yoji']) assertEq(mage.typeMul[t], 1.5, t);
+  assertEq(mage.typeMul.reading, undefined);
+  assertEq([rogue.goldMul, rogue.priceMul, rogue.firstWrongDodge], [1.5, 0.85, true]);
+  assertEq([archer.firstStrikeMul, archer.timeMul], [2, 1.2]);
+  assertEq([adventurer.priceMul, adventurer.barrierPerBattle, adventurer.firstWrongDodge, adventurer.firstStrikeMul], [1, 0, false, 1]);
+  assertEq(adventurer.typeMul, {});
+  assertEq(Object.keys(CHARACTERS).length, 6);
+});
+test('mage: kanji-type correct answers deal x1.5, other types x1, wrong (erased) hits not boosted', () => {
+  const mage = CHARACTERS.mage;
+  assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: kanjiQ })).result.damageDealt, 15);
+  for (const type of ['writing', 'kanji_kun', 'yoji']) {
+    assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: { ...kanjiQ, type } })).result.damageDealt, 15, type);
+  }
+  assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: q })).result.damageDealt, 10, 'reading');
+  assertEq(answer(fresh(), 0, mkCtx({ item: kanjiQ })).result.damageDealt, 10, 'adventurer unaffected');
+  const er = answer({ ...fresh(), powerFx: { erased: true } }, 1, mkCtx({ character: mage, item: kanjiQ }));
+  assertEq(er.result.damageDealt, 10, 'erased wrong hit is not a correct answer');
+});
+test('mage: barrier negates the first damage of a battle only, then resets with a new battle', () => {
+  const ctx = mkCtx({ character: CHARACTERS.mage });
+  const r1 = answer(fresh(), 1, ctx);
+  assertEq(r1.result.damageTaken, 0); assertEq(r1.result.barrier, true); assertEq(r1.battle.player.hp, 100);
+  assertEq(r1.result.reflected, 0);
+  const r2 = answer(withQ(r1.battle), null, ctx);
+  assertEq(r2.result.damageTaken, 7); assertEq(r2.result.barrier, false); assertEq(r2.battle.player.hp, 93);
+  // A correct answer first does not spend it.
+  const c = answer(fresh(), 0, ctx);
+  assertEq(answer(withQ(c.battle), 1, ctx).result.barrier, true);
+  // New battle: fresh barrier.
+  const nb = withQ(startBattle(r2.battle.player, mkEnemy()));
+  assertEq(answer(nb, 1, ctx).result.damageTaken, 0);
+  // Others have none.
+  assertEq(answer(fresh(), 1, mkCtx()).result.damageTaken, 7);
+});
+test('mage barrier: erased_seconds evasion does not spend it; enemy killed first takes priority', () => {
+  const ctx = mkCtx({ character: CHARACTERS.mage });
+  const ev = answer({ ...fresh(), powerFx: { erased: true } }, 1, ctx);
+  assertEq(ev.result.evaded, true); assertEq(ev.result.barrier, false);
+  assertEq(answer(withQ(ev.battle), 1, ctx).result.barrier, true, 'still available');
+  // erased hit kills the enemy on a wrong answer: no enemy attack, barrier untouched.
+  const kill = answer({ ...fresh({}, { hp: 5 }), powerFx: { erased: true } }, 1, ctx);
+  assertEq(kill.result.killed, true); assertEq(kill.result.barrier, false); assertEq(kill.battle.barriersUsed, 0);
+});
+test('mage barrier saves from a lethal first hit (no revive/oath spent)', () => {
+  const r = answer(fresh({ hp: 3 }), 1, mkCtx({ character: CHARACTERS.mage }));
+  assertEq(r.result.died, false); assertEq(r.battle.player.hp, 3); assertEq(r.result.powersUsed, []);
+});
+test('rogue: first wrong/timeout of a battle is dodged, the second hurts; new battle resets', () => {
+  const ctx = mkCtx({ character: CHARACTERS.rogue });
+  const r1 = answer(fresh(), null, ctx);
+  assertEq(r1.result.dodged, true); assertEq(r1.result.damageTaken, 0); assertEq(r1.battle.player.hp, 100);
+  assertEq(r1.battle.combo, 0, 'combo still lost');
+  const r2 = answer(withQ(r1.battle), 2, ctx);
+  assertEq(r2.result.dodged, false); assertEq(r2.result.damageTaken, 7);
+  assertEq(answer(withQ(startBattle(mkPlayer(), mkEnemy())), 1, ctx).result.dodged, true);
+  assertEq(answer(fresh(), 1, mkCtx()).result.dodged, false);
+});
+test('archer: first question of a battle x2 only if correct; later questions normal', () => {
+  const ctx = mkCtx({ character: CHARACTERS.archer });
+  const r1 = answer(fresh(), 0, ctx);
+  assertEq(r1.result.damageDealt, 20); assertEq(r1.result.firstStrike, true);
+  const r2 = answer(withQ(r1.battle), 0, ctx);
+  assertEq(r2.result.damageDealt, 11, 'combo 1, no first strike'); assertEq(r2.result.firstStrike, false);
+  // Wrong first answer uses up the first question.
+  const w = answer(fresh(), 1, ctx);
+  assertEq(w.result.firstStrike, false);
+  assertEq(answer(withQ(w.battle), 0, ctx).result.damageDealt, 10);
+  // New battle -> first strike again; other characters never.
+  assertEq(answer(withQ(startBattle(mkPlayer(), mkEnemy())), 0, ctx).result.damageDealt, 20);
+  assertEq(answer(fresh(), 0, mkCtx()).result.damageDealt, 10);
+});
+test('character effects are pure (frozen battle input)', () => {
+  for (const id of ['mage', 'rogue', 'archer']) {
+    const b = deepFreeze(fresh());
+    answer(b, 0, mkCtx({ character: CHARACTERS[id], item: kanjiQ }));
+    answer(b, 1, mkCtx({ character: CHARACTERS[id] }));
+  }
+});
+test('monsters: new normal monsters and bosses are in their tiers (old ones kept)', () => {
+  const names = (pool) => pool.map(([n]) => n);
+  for (const [t, ns] of [[0, ['달팽이', '두더지', '슬라임']], [1, ['나무 정령', '미믹 상자', '고블린']], [2, ['해골 기사', '하피', '골렘']]]) {
+    for (const n of ns) assert(names(MONSTERS[t]).includes(n), `${n} in tier ${t}`);
+  }
+  assert(names(BOSSES[0]).includes('거대 달팽이 여왕') && names(BOSSES[0]).includes('킹 슬라임'));
+  assert(names(BOSSES[2]).includes('용암 마인') && names(BOSSES[2]).includes('마왕'));
+  assertEq(MONSTERS.flat().length, 18); assertEq(BOSSES.flat().length, 8);
+});
+test('power logs use the renamed powers', () => {
+  const sw = answer({ ...fresh(), powerFx: { stillWorld: true } }, 0, mkCtx());
+  assert(sw.battle.log.some(l => l.startsWith('영겁의 정적')), sw.battle.log.join('|'));
+  const er = answer({ ...fresh(), powerFx: { erased: true } }, 1, mkCtx());
+  assert(er.battle.log.some(l => l.startsWith('공백의 순간')), er.battle.log.join('|'));
 });

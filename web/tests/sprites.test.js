@@ -2,7 +2,10 @@ import { test, assert, assertEq } from './harness.js';
 import { MONSTERS, BOSSES } from '../js/combat.js';
 import { CHARACTERS } from '../js/characters.js';
 import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
-import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteURL, spriteEl } from '../js/sprites/index.js';
+import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
+import { POWERS } from '../js/powers.js';
+import { SYMBOLS } from '../js/slots.js';
+import { render as renderGallery } from '../js/ui/sprites.js';
 
 const enemyNames = (pools) => pools.flat().map(([name]) => name);
 
@@ -13,8 +16,10 @@ test('sprites: palette has at most 16 colours and one key per colour', () => {
   assertEq(new Set(PALETTE_KEYS).size, PALETTE_KEYS.length, 'keys unique');
 });
 
-test('sprites: 21 sprites (3 characters + 12 monsters + 6 bosses)', () => {
-  assertEq(Object.keys(SPRITES).length, 3 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length);
+test('sprites: 48 sprites (6 characters + 18 monsters + 8 bosses + 10 power spirits + 6 slot symbols)', () => {
+  assertEq(Object.keys(CHARACTERS).length, 6);
+  assertEq(Object.keys(SPRITES).length, 6 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length);
+  assertEq(Object.keys(SPRITES).length, 48);
 });
 
 test('sprites: every frame is exactly h rows of w palette chars', () => {
@@ -78,4 +83,80 @@ test('sprites: spriteEl is pixelated and integer-scaled', () => {
   for (const img of imgs) assert(img.src.startsWith('data:image/png'), 'img src');
   const hero = spriteEl('adventurer', { scale: 2 });
   assert(hero.querySelector('img.sprite-attack'), 'character carries attack frame');
+});
+
+// Sprites added with the merchant/powers update: strict geometry, palette and outline rules.
+const NEW_CHARS = ['mage', 'rogue', 'archer'];
+const NEW_MONSTERS = ['달팽이', '두더지', '나무 정령', '미믹 상자', '해골 기사', '하피'];
+const NEW_BOSSES = ['거대 달팽이 여왕', '용암 마인'];
+const newKeys = () => [...NEW_CHARS.map(spriteKeyForCharacter), ...[...NEW_MONSTERS, ...NEW_BOSSES].map(spriteKeyForEnemy),
+  ...POWERS.map(p => spriteKeyForPower(p.id)), ...SYMBOLS.map(spriteKeyForSymbol)];
+
+test('sprites: new characters have their own 32x32 sprite (idle x2 + attack)', () => {
+  for (const id of NEW_CHARS) {
+    assertEq(spriteKeyForCharacter(id), id);
+    const s = SPRITES[id];
+    assertEq([s.w, s.h], [32, 32], id);
+    assertEq(s.frames.idle.length, 2); assertEq(s.frames.attack.length, 1);
+    assert(s.frames.attack[0].join('') !== s.frames.idle[0].join(''), `${id} attack differs`);
+  }
+});
+test('sprites: new monsters resolve by name (32x32), new bosses 48x48', () => {
+  for (const n of NEW_MONSTERS) { const k = spriteKeyForEnemy(n); assert(k && SPRITES[k], n); assertEq([SPRITES[k].w, SPRITES[k].h], [32, 32], n); }
+  for (const n of NEW_BOSSES) { const k = spriteKeyForEnemy(n); assert(k && SPRITES[k], n); assertEq([SPRITES[k].w, SPRITES[k].h], [48, 48], n); }
+});
+test('sprites: every power has a 32x32 spirit power_<id> with idle x2', () => {
+  for (const p of POWERS) {
+    const k = spriteKeyForPower(p.id);
+    assertEq(k, `power_${p.id}`);
+    const s = SPRITES[k];
+    assert(s, k); assertEq([s.w, s.h], [32, 32], k); assertEq(s.frames.idle.length, 2, k);
+  }
+  assertEq(spriteKeyForPower('nope'), null);
+});
+test('sprites: every slot symbol has slot_<symbol> at 16x16 or 24x24', () => {
+  for (const sym of SYMBOLS) {
+    const k = spriteKeyForSymbol(sym);
+    assertEq(k, `slot_${sym}`);
+    const s = SPRITES[k];
+    assert(s && s.w === s.h && (s.w === 16 || s.w === 24), k);
+  }
+  assertEq(spriteKeyForSymbol('nope'), null);
+});
+test('sprites: new sprites have a closed 1px dark outline, a transparent border and real colour', () => {
+  for (const key of newKeys()) {
+    const s = SPRITES[key];
+    for (const [fname, frames] of Object.entries(s.frames)) {
+      frames.forEach((rows, i) => {
+        const at = (x, y) => (y < 0 || y >= s.h || x < 0 || x >= s.w ? '.' : rows[y][x]);
+        const used = new Set();
+        for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+          const c = rows[y][x];
+          if (c === '.') continue;
+          used.add(c);
+          if (c !== '0' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === '.')) {
+            throw new Error(`${key}.${fname}[${i}] (${x},${y}) '${c}' touches transparency without outline`);
+          }
+          if (x === 0 || y === 0 || x === s.w - 1 || y === s.h - 1) throw new Error(`${key}.${fname}[${i}] touches the edge at (${x},${y})`);
+        }
+        assert(used.size >= 4, `${key} uses only ${used.size} colours`);
+      });
+    }
+  }
+});
+test('sprites: new sprite frames are all distinct designs (no copy of another sprite)', () => {
+  const seen = new Map();
+  for (const [key, s] of Object.entries(SPRITES)) {
+    const f = s.frames.idle[0].join('|');
+    assert(!seen.has(f), `${key} duplicates ${seen.get(f)}`);
+    seen.set(f, key);
+  }
+});
+test('gallery (?debug=sprites) shows every sprite key in its sections', () => {
+  const root = document.createElement('div');
+  renderGallery(root, {}, { go() {} });
+  const shown = new Set([...root.querySelectorAll('[data-sprite]')].map(el => el.dataset.sprite));
+  for (const key of Object.keys(SPRITES)) assert(shown.has(key), `gallery misses ${key}`);
+  const titles = [...root.querySelectorAll('h3')].map(e => e.textContent).join('|');
+  for (const t of ['캐릭터', '몬스터', '보스', '정령(권능)', '슬롯 그림']) assert(titles.includes(t), `section ${t}`);
 });

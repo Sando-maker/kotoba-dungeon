@@ -62,7 +62,7 @@ export function typeInstruction(item) {
   }[item.type] || '';
 }
 
-export const CHAR_EMOJI = { adventurer: '⚔️', skeleton: '💀', robot: '🤖' };
+export const CHAR_EMOJI = { adventurer: '⚔️', skeleton: '💀', robot: '🤖', mage: '🔮', rogue: '🗡️', archer: '🏹' };
 export const KIND_ICON = { weapon: '🗡️', armor: '🛡️', accessory: '💍', tool: '🧪', ability: '✨', power: '🌟' };
 export const KIND_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구', tool: '도구', ability: '이능력', power: '권능' };
 

@@ -345,3 +345,13 @@ test('migrateRun sanitises new-format runs (caps, wrong kinds, duplicates)', () 
   assertEq(migrateRun(m), m, 'idempotent');
   assertEq(bad.tools.length, 10, 'input not mutated');
 });
+test('new characters in a run: mage hp x0.8, rogue gold x1.5 and price x0.85, battles start with fresh character state', () => {
+  const adv = newRun('adventurer', 0, meta(), 1), mage = newRun('mage', 0, meta(), 1);
+  assertEq(mage.player.maxHp, Math.round(adv.player.maxHp * 0.8));
+  for (const id of ['mage', 'rogue', 'archer']) assertEq(newRun(id, 0, meta(), 1).player.hintsLeft, CHARACTERS[id].hintsPerFloor);
+  const r = startFloor(newRun('rogue', 1, meta(), 1));
+  const win = { battle: r.battle, result: { correct: true, killed: true, died: false, expMul: 1 } };
+  assertEq(onAnswered(r, win, { id: 'q' }).gold, Math.round(B.goldPerKill(1, 1, false) * 1.5));
+  const b = startFloor(newRun('mage', 0, meta(), 1)).battle;
+  assertEq([b.turns, b.barriersUsed, b.dodgeUsed], [0, 0, false]);
+});

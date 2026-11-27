@@ -33,8 +33,8 @@ const runAnswer = (run, idx) => {
 // ---------- catalog ----------
 test('powers: 10 original powers with fixed ids, kind/rarity/uses shape, in ITEMS', () => {
   const want = {
-    still_world: ['정지된 세계', true, 'battle', 1], erased_seconds: ['삭제된 5초', true, 'battle', 1],
-    rewind_hand: ['되감는 시계바늘', false, 'run', 1], golden_guardian: ['황금 수호령', false, null, null],
+    still_world: ['영겁의 정적', true, 'battle', 1], erased_seconds: ['공백의 순간', true, 'battle', 1],
+    rewind_hand: ['되감는 시계바늘', false, 'run', 1], golden_guardian: ['황금 정령', false, null, null],
     thousand_fists: ['천 개의 주먹', false, null, null], clear_sight: ['투시의 눈', true, 'battle', 1],
     mirror_knight: ['거울 기사', false, null, null], fuse_spirit: ['시한폭탄 정령', false, null, null],
     fixed_fate: ['운명 고정', true, 'run', 1], undying_oath: ['불사의 맹세', false, 'battle', 1],
