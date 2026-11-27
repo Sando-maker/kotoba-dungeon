@@ -1,7 +1,7 @@
 // Pure combat: every function returns new objects and never mutates its input.
 import { B } from './balance.js';
 import { getItem, removeWrongChoices, hookSum, hookProduct } from './items.js';
-import { powerUsesLeft } from './powers.js';
+import { powerUsesLeft, ZEUS_BOLT_MUL, AEGIS_EVERY, BURN_MAX, BURN_ATK_MUL, HADES_HP_FRAC, HADES_MAXHP_MUL } from './powers.js';
 
 // name/emoji pools by zone tier (tier = min(2, floor(zone/2))).
 export const MONSTERS = [
@@ -24,12 +24,14 @@ export function makeEnemy(zone, floor, rng) {
 }
 
 // Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),
-// bombs (fuse_spirit, 0..MAX_BOMBS). Character state: turns (answers so far; archer first strike when 0).
+// bombs (fuse_spirit, 0..MAX_BOMBS), aegisHits (athena_aegis: hits taken since the last block), petrifyTurns
+// (medusa_gaze: answers left with a petrified enemy), burnStacks (prometheus_fire, 0..BURN_MAX).
+// Character state: turns (answers so far; archer first strike when 0).
 // The mage barrier / rogue dodge charges live on the player (barriersLeft / dodgesLeft, refilled per zone by run.js).
 // Older saved battles lack some; answer() defaults them.
 export function startBattle(player, enemy) {
   return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0,
-    turns: 0 };
+    turns: 0, aegisHits: 0, petrifyTurns: 0, burnStacks: 0 };
 }
 export const MAX_BOMBS = 3;
 export const BOMB_ATK_MUL = 3;
@@ -48,20 +50,27 @@ export const comboCapOf = (character, ownedItems = []) => character.comboCap + h
 export const damageTaken = (atk, ownedItems, hookCtx) =>
   Math.max(0, Math.round((atk - hookSum(ownedItems, 'damageTakenFlat', hookCtx)) * hookProduct(ownedItems, 'damageTakenMul', hookCtx)));
 
-// ctx: {item, isWrongNote, character, ownedItems, powerUses} (powerUses = run.powerUses, for limited passives).
-// Order on a hit: the player's attack first (enemy dies first), then the enemy attack on a wrong answer; a lethal
-// hit is absorbed by undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else death.
+// ctx: {item, isWrongNote, character, ownedItems, powerUses, answerFrac?} (powerUses = run.powerUses, for limited
+// passives; answerFrac = elapsed / time limit when answered, from the UI clock, for hermes_wings — missing: no bonus).
+// Order on an answer: the player's attack (main hit, eternal_hush, zeus_bolt, thousand_fists, bombs), then
+// prometheus_fire (a wrong answer adds a stack first, then the enemy burns), then the enemy attack on a wrong
+// answer — the enemy dies first, so a kill at any step means no enemy attack. A lethal hit is absorbed by
+// undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else hades_pact (hp ceil(50%), then
+// maxHp −20% for the rest of the run), else death.
 // Correct answers are scaled by character.typeMul[item.type] and, on a battle's first question, firstStrikeMul.
-// Before the enemy attack lands: void_moment evasion, then the rogue's dodge (player.dodgesLeft), then the mage
-// barrier (player.barriersLeft); dodge and barrier are only spent on a hit that would deal damage > 0.
-// None of these spend each other.
+// Before the enemy attack lands: a petrified enemy (medusa_gaze) does not attack at all, then void_moment evasion,
+// then athena_aegis (blocks when AEGIS_EVERY − 1 hits were taken since the last block), then the rogue's dodge
+// (player.dodgesLeft), then the mage barrier (player.barriersLeft); aegis, dodge and barrier only act on a hit that
+// would deal damage > 0. None of these spend each other. aegisHits counts only hits that actually land.
+// petrifyTurns ticks down by one on every answer.
 // result.powersUsed lists limited powers spent here (run.onAnswered adds them to run.powerUses).
 // battle.powerFx is always cleared: activation effects last exactly one answer (incl. timeouts).
 export function answer(battle, choiceIndex, ctx) {
-  const { item, isWrongNote = false, character, ownedItems = [], powerUses = {} } = ctx;
+  const { item, isWrongNote = false, character, ownedItems = [], powerUses = {}, answerFrac } = ctx;
   const q = battle.question;
   const correct = !!q && choiceIndex !== null && choiceIndex === q.answerIndex;
-  const hookCtx = { item, combo: battle.combo, player: battle.player, isWrongNote, timeout: choiceIndex === null, enemy: battle.enemy };
+  const hookCtx = { item, combo: battle.combo, player: battle.player, isWrongNote, timeout: choiceIndex === null, enemy: battle.enemy,
+    correct, answerFrac };
   const hooks = hooksOf(ownedItems);
   const owned = new Set(ownedItems.filter(i => i && i.kind === 'power').map(i => i.id));
   const ready = (id) => owned.has(id) && powerUsesLeft(id, powerUses) > 0;
@@ -71,9 +80,14 @@ export function answer(battle, choiceIndex, ctx) {
   let bombs = Number.isInteger(battle.bombs) ? battle.bombs : 0;
   const log = battle.log.slice();
   const turns = Number.isInteger(battle.turns) ? battle.turns : 0;
+  const int0 = (v) => (Number.isInteger(v) && v > 0 ? v : 0);
+  let aegisHits = int0(battle.aegisHits);
+  let burnStacks = Math.min(BURN_MAX, int0(battle.burnStacks));
+  const petrify = int0(battle.petrifyTurns);
   const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
     hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [],
-    firstStrike: false, dodged: false, barrier: false, healed: 0 };
+    firstStrike: false, dodged: false, barrier: false, healed: 0,
+    bolt: 0, aegis: false, petrified: petrify > 0, burn: 0, hades: false };
   const typeMul = correct && item && character.typeMul && Number.isFinite(character.typeMul[item.type]) ? character.typeMul[item.type] : 1;
   const strikeMul = correct && turns === 0 && Number.isFinite(character.firstStrikeMul) ? character.firstStrikeMul : 1;
   result.firstStrike = strikeMul !== 1;
@@ -111,6 +125,11 @@ export function answer(battle, choiceIndex, ctx) {
       combo += 1;
       log.push(`영겁의 정적: ${enemy.name}에게 ${second} 추가 데미지 (콤보 ${combo})`);
     }
+    if (correct && owned.has('zeus_bolt') && enemy.hp > 0) {
+      // zeus_bolt: a flat extra strike, round(atk × ZEUS_BOLT_MUL), after the main hit(s).
+      result.bolt = strike(Math.round(player.atk * ZEUS_BOLT_MUL));
+      log.push(`제우스의 벼락: ${enemy.name}에게 ${result.bolt} 데미지`);
+    }
     if (correct && owned.has('thousand_fists')) {
       const n = Math.floor(combo / FIST_EVERY);
       const each = Math.round(first * FIST_MUL);
@@ -129,6 +148,15 @@ export function answer(battle, choiceIndex, ctx) {
     log.push(choiceIndex === null ? '시간 초과!' : '오답!');
   }
 
+  if (owned.has('prometheus_fire')) {
+    // A wrong/timeout lights one more stack first; then every stack burns, before the enemy can attack.
+    if (!correct) burnStacks = Math.min(BURN_MAX, burnStacks + 1);
+    if (burnStacks > 0 && enemy.hp > 0) {
+      result.burn = strike(burnStacks * Math.round(player.atk * BURN_ATK_MUL));
+      log.push(`화상 ${burnStacks}겹: ${enemy.name}에게 ${result.burn} 데미지`);
+    }
+  }
+
   if (!correct) {
     if (owned.has('fuse_spirit')) bombs = Math.min(MAX_BOMBS, bombs + 1);
     const extra = hooks.reduce((s, h) => s + (((h.onWrong && h.onWrong(hookCtx)) || {}).damage || 0), 0);
@@ -137,9 +165,15 @@ export function answer(battle, choiceIndex, ctx) {
       log.push(`${enemy.name}에게 ${d} 반격 데미지`);
     }
     const rawTaken = enemy.hp > 0 ? damageTaken(enemy.atk, ownedItems, hookCtx) : 0;
-    if (enemy.hp > 0 && fx.erased) {
+    if (enemy.hp > 0 && petrify > 0) {
+      log.push(`돌이 된 ${enemy.name}은(는) 움직이지 못한다`);
+    } else if (enemy.hp > 0 && fx.erased) {
       result.evaded = true;
       log.push(`${enemy.name}의 공격을 피했다`);
+    } else if (enemy.hp > 0 && rawTaken > 0 && owned.has('athena_aegis') && aegisHits >= AEGIS_EVERY - 1) {
+      aegisHits = 0;
+      result.aegis = true;
+      log.push(`아테나의 방패가 ${enemy.name}의 공격을 막았다`);
     } else if (enemy.hp > 0 && rawTaken > 0 && player.dodgesLeft > 0) {
       player.dodgesLeft -= 1;
       result.dodged = true;
@@ -152,6 +186,7 @@ export function answer(battle, choiceIndex, ctx) {
       const taken = rawTaken;
       result.damageTaken = taken;
       player.hp -= taken;
+      if (taken > 0 && owned.has('athena_aegis')) aegisHits += 1;
       log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
       if (player.hp < 1) {
         if (ready('undying_oath')) {
@@ -170,6 +205,13 @@ export function answer(battle, choiceIndex, ctx) {
           result.rewound = true;
           result.powersUsed.push('rewind_hand');
           log.push('되감는 시계바늘: 전투 시작 때로 되돌아갔다!');
+        } else if (ready('hades_pact')) {
+          const maxHp = Math.max(1, Math.round(player.maxHp * HADES_MAXHP_MUL));
+          player.hp = Math.max(1, Math.min(maxHp, Math.ceil(player.maxHp * HADES_HP_FRAC)));
+          player.maxHp = maxHp;
+          result.hades = true;
+          result.powersUsed.push('hades_pact');
+          log.push('하데스의 계약: 되살아났다! 대신 최대 체력이 줄었다');
         } else {
           player.hp = 0;
           result.died = true;
@@ -194,7 +236,8 @@ export function answer(battle, choiceIndex, ctx) {
     const heal = frac > 0 ? Math.min(Math.round(player.maxHp * frac), Math.max(0, player.maxHp - player.hp)) : 0;
     if (heal > 0) { player.hp += heal; result.healed = heal; log.push(`체력 ${heal} 회복`); }
   }
-  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1 }, result };
+  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1,
+    aegisHits, petrifyTurns: Math.max(0, petrify - 1), burnStacks }, result };
 }
 
 export function useTool(battle, itemId, rng) {

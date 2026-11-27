@@ -40,7 +40,7 @@ export function render(root, state, actions) {
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),
       h('div', { class: 'gallery-grid' }, enemies(BOSSES))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '정령(권능)'),
-      h('div', { class: 'gallery-grid' }, POWERS.map(p => card(spriteKeyForPower(p.id), p.name, scale, false)))),
+      h('div', { class: 'gallery-grid' }, POWERS.filter(p => spriteKeyForPower(p.id)).map(p => card(spriteKeyForPower(p.id), p.name, scale, false)))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '슬롯 그림'),
       h('div', { class: 'gallery-grid' }, SYMBOLS.map(s => card(spriteKeyForSymbol(s), SYMBOL_NAMES[s] || s, scale, false))))));
 }

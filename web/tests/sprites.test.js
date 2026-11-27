@@ -3,7 +3,9 @@ import { MONSTERS, BOSSES } from '../js/combat.js';
 import { CHARACTERS } from '../js/characters.js';
 import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
 import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
-import { POWERS } from '../js/powers.js';
+import { POWERS as ALL_POWERS, GREEK_POWER_IDS } from '../js/powers.js';
+// Greek spirits (and their fx) are drawn in a later task; until then only the original powers are checked here.
+const POWERS = ALL_POWERS.filter(p => !GREEK_POWER_IDS.includes(p.id));
 import { SYMBOLS } from '../js/slots.js';
 import { render as renderGallery } from '../js/ui/sprites.js';
 

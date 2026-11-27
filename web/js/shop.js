@@ -4,13 +4,14 @@ import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
 import { getItem, priceOf, hookSum } from './items.js';
 import { addItem, TOOL_CAP } from './run.js';
+import { powerPriceMul } from './powers.js';
 
-// priceOf(item, zone) × character priceMul (default 1), rounded, at least 1.
+// priceOf(item, zone) × character priceMul (default 1) × owned powers' priceMul (midas_touch), rounded, at least 1.
 export function merchantPrice(run, id) {
   const it = getItem(id);
   if (!it) return Infinity;
   const ch = CHARACTERS[run.character] || {};
-  const mul = Number.isFinite(ch.priceMul) ? ch.priceMul : 1;
+  const mul = (Number.isFinite(ch.priceMul) ? ch.priceMul : 1) * powerPriceMul(run.powers);
   return Math.max(1, Math.round(priceOf(it, run.zone) * mul));
 }
 

@@ -12,7 +12,8 @@ import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.
 import { pickItem, buildChoices } from './question.js';
 import { getItem, rollRewards, priceOf, hookProduct, hookSum, rollMerchantStock, removeWrongChoices } from './items.js';
 import { META_UNLOCKS } from './meta.js';
-import { POWER_CAP, getPower, powerUsesLeft, resetBattleUses } from './powers.js';
+import { POWER_CAP, getPower, powerUsesLeft, resetBattleUses, PETRIFY_TURNS, POSEIDON_ATK_MUL, PANDORA_ODDS,
+  PANDORA_BOSS_FRAC, PANDORA_CURSE_FRAC } from './powers.js';
 import { weaponOf, weaponId, potentialItem, rollNewWeaponPotential, sanitizePotential } from './potential.js';
 
 export { POWER_CAP, weaponOf, weaponId };
@@ -278,17 +279,23 @@ function openMerchant(run) {
 const spendPowers = (uses, ids) => ids.reduce((u, id) => ({ ...u, [id]: (Number.isInteger(u[id]) ? u[id] : 0) + 1 }), { ...(uses || {}) });
 
 // Use an owned active power (powers.js). Allowed only in a live battle (status 'battle', enemy alive) with a question
-// on screen (fixed_fate needs no question) and uses left; otherwise the same run is returned (identity).
+// on screen (the damaging powers fixed_fate / poseidon_wave / pandora_box need no question) and uses left;
+// otherwise the same run is returned (identity).
 // Effects: eternal_hush -> powerFx {hush, noTimer}; void_moment -> powerFx {erased}; clear_sight -> 2 wrong
-// choices removed now + powerFx {noTimer}; fixed_fate -> normal enemy killed (normal kill flow: gold, afterBattle
-// rewards, plus B.expPerCorrect(zone) EXP) or boss hp −round(50% maxHp) (killed the same way if that empties it).
-// run.lastPower = {id, damage, killed} describes the activation for the UI (damage/killed only matter for fixed_fate).
+// choices removed now + powerFx {noTimer}; medusa_gaze -> battle.petrifyTurns = PETRIFY_TURNS;
+// fixed_fate -> normal enemy killed or boss hp −round(50% maxHp); poseidon_wave -> min(hp, atk × 3) damage;
+// pandora_box -> one PANDORA_ODDS outcome rolled with the run rng (kill like fixed_fate but boss −40%, full heal,
+// gold ×2 (at least + killGold), curse −round(20% maxHp) hp, never below 1).
+// A power kill takes the normal kill flow (powerStrike): heal_on_kill hooks, kill gold, B.expPerCorrect(zone) EXP,
+// afterBattle rewards. run.lastPower = {id, damage, killed} (pandora adds outcome and amount) describes the
+// activation for the UI.
+const QUESTIONLESS = ['fixed_fate', 'poseidon_wave', 'pandora_box'];
 export function activatePower(run, id) {
   const p = getPower(id);
   const b = run.battle;
   if (!p || !p.active || !(run.powers || []).includes(id) || powerUsesLeft(id, run.powerUses) <= 0) return run;
   if (run.status !== 'battle' || !b || !(b.enemy && b.enemy.hp > 0)) return run;
-  if (id !== 'fixed_fate' && !b.question) return run;
+  if (!QUESTIONLESS.includes(id) && !b.question) return run;
   const spent = { ...run, powerUses: spendPowers(run.powerUses, [id]), lastPower: { id, damage: 0, killed: false } };
   const fx = { ...(b.powerFx || {}) };
   if (id === 'eternal_hush') return { ...spent, battle: { ...b, powerFx: { ...fx, hush: true, noTimer: true } } };
@@ -297,17 +304,65 @@ export function activatePower(run, id) {
     const out = withRng(spent, (rng) => ({ battle: removeWrongChoices(b, 2, rng) }));
     return { ...spent, ...out, battle: { ...out.battle, powerFx: { ...fx, noTimer: true } } };
   }
-  if (id === 'fixed_fate') {
-    const e = b.enemy;
-    const damage = e.boss ? Math.min(e.hp, Math.round(e.maxHp * 0.5)) : e.hp;
-    const enemy = { ...e, hp: e.hp - damage };
-    const killed = enemy.hp <= 0;
-    const log = [...(b.log || []), `운명 고정: ${e.name}에게 ${damage} 데미지`, ...(killed ? [`${e.name} 처치!`] : [])];
-    const r = { ...spent, battle: { ...b, enemy, log }, lastPower: { id, damage, killed } };
-    // A kill pays like one correct answer (combo 0, expMul 1) plus the normal kill gold; nothing goes to the wrong notes.
-    return killed ? afterBattle(gainExp({ ...r, gold: (r.gold || 0) + killGold(r) }, B.expPerCorrect(r.zone)), true) : r;
+  if (id === 'medusa_gaze') {
+    return { ...spent, battle: { ...b, petrifyTurns: PETRIFY_TURNS, log: [...(b.log || []), `메두사의 시선: ${b.enemy.name}이(가) 돌이 되었다`] } };
   }
+  const e = b.enemy;
+  if (id === 'fixed_fate') return powerStrike(spent, '운명 고정', e.boss ? Math.round(e.maxHp * 0.5) : e.hp);
+  if (id === 'poseidon_wave') return powerStrike(spent, '포세이돈의 해일', Math.round(b.player.atk * POSEIDON_ATK_MUL));
+  if (id === 'pandora_box') return openPandora(spent);
   return run;
+}
+
+// Damage the current enemy by min(hp, damage) from an active power; a kill takes the normal kill flow.
+function powerStrike(spent, label, rawDamage, extra = {}) {
+  const b = spent.battle;
+  const e = b.enemy;
+  const damage = Math.max(0, Math.min(e.hp, rawDamage));
+  const enemy = { ...e, hp: e.hp - damage };
+  const killed = enemy.hp <= 0;
+  const log = [...(b.log || []), `${label}: ${e.name}에게 ${damage} 데미지`, ...(killed ? [`${e.name} 처치!`] : [])];
+  let player = b.player;
+  if (killed) {
+    // healOnKill hooks (weapon potential) apply to a power kill as to a combat kill.
+    const frac = hookSum(hookItems(spent), 'healOnKill', { enemy, player });
+    const heal = frac > 0 ? Math.min(Math.round(player.maxHp * frac), Math.max(0, player.maxHp - player.hp)) : 0;
+    if (heal > 0) { player = { ...player, hp: player.hp + heal }; log.push(`체력 ${heal} 회복`); }
+  }
+  const r = { ...spent, battle: { ...b, enemy, log, player }, player, lastPower: { id: spent.lastPower.id, damage, killed, ...extra } };
+  // A kill pays like one correct answer (combo 0, expMul 1) plus the normal kill gold; nothing goes to the wrong notes.
+  return killed ? afterBattle(gainExp({ ...r, gold: (r.gold || 0) + killGold(r) }, B.expPerCorrect(r.zone)), true) : r;
+}
+
+// pandora_box: roll one PANDORA_ODDS outcome with the run rng (see powers.js for the table).
+function openPandora(spent) {
+  const out = withRng(spent, (rng) => {
+    let x = rng.next();
+    let outcome = PANDORA_ODDS[PANDORA_ODDS.length - 1][0];
+    for (const [k, pr] of PANDORA_ODDS) { x -= pr; if (x < 0) { outcome = k; break; } }
+    return { outcome };
+  });
+  const r = { ...spent, rngState: out.rngState };
+  const b = r.battle;
+  const e = b.enemy;
+  const pl = b.player;
+  const done = (player, amount, line, extra = {}) => ({
+    ...r, ...extra, player, battle: { ...b, player, log: [...(b.log || []), line] },
+    lastPower: { id: 'pandora_box', damage: 0, killed: false, outcome: out.outcome, amount },
+  });
+  if (out.outcome === 'kill') {
+    return powerStrike(r, '판도라의 상자', e.boss ? Math.round(e.maxHp * PANDORA_BOSS_FRAC) : e.hp, { outcome: 'kill', amount: 0 });
+  }
+  if (out.outcome === 'heal') {
+    const amount = Math.max(0, pl.maxHp - pl.hp);
+    return done({ ...pl, hp: Math.max(pl.hp, pl.maxHp) }, amount, `판도라의 상자: 체력 ${amount} 회복`);
+  }
+  if (out.outcome === 'gold') {
+    const amount = Math.max(r.gold || 0, killGold(r));
+    return done(pl, amount, `판도라의 상자: 골드 ${amount} 획득`, { gold: (r.gold || 0) + amount });
+  }
+  const amount = Math.max(0, Math.min(Math.round(pl.maxHp * PANDORA_CURSE_FRAC), pl.hp - 1));
+  return done({ ...pl, hp: pl.hp - amount }, amount, `판도라의 상자: 꽝! 체력 ${amount} 감소`);
 }
 
 export function useToolInRun(run, itemId) {

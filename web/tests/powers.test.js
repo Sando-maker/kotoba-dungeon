@@ -4,7 +4,11 @@ import { B } from '../js/balance.js';
 import { CHARACTERS } from '../js/characters.js';
 import { defaultMeta } from '../js/meta.js';
 import { ITEMS, getItem, rollRewards } from '../js/items.js';
-import { POWERS, powerUsesLeft } from '../js/powers.js';
+import { POWERS, GREEK_POWER_IDS, PANDORA_ODDS, powerUsesLeft } from '../js/powers.js';
+import { merchantPrice } from '../js/shop.js';
+import { awakenCost } from '../js/potential.js';
+import { priceOf } from '../js/items.js';
+import { answerFrac } from '../js/qtimer.js';
 import { startBattle, setQuestion, answer } from '../js/combat.js';
 import { newRun, startFloor, onAnswered, afterBattle, chooseReward, migrateRun, addItem, ownedItems, killGold, activatePower } from '../js/run.js';
 import { spin, evaluate, expectedRtp, pickPowerId, PAYOUTS } from '../js/slots.js';
@@ -31,15 +35,21 @@ const runAnswer = (run, idx) => {
 };
 
 // ---------- catalog ----------
-test('powers: 10 original powers with fixed ids, kind/rarity/uses shape, in ITEMS', () => {
+test('powers: 20 powers (10 original + 10 Greek) with fixed ids, kind/rarity/uses shape, in ITEMS', () => {
   const want = {
     eternal_hush: ['영겁의 정적', true, 'battle', 1], void_moment: ['공백의 순간', true, 'battle', 1],
     rewind_hand: ['되감는 시계바늘', false, 'run', 1], golden_spirit: ['황금 정령', false, null, null],
     thousand_fists: ['천 개의 주먹', false, null, null], clear_sight: ['투시의 눈', true, 'battle', 1],
     mirror_knight: ['거울 기사', false, null, null], fuse_spirit: ['시한폭탄 정령', false, null, null],
     fixed_fate: ['운명 고정', true, 'run', 1], undying_oath: ['불사의 맹세', false, 'battle', 1],
+    zeus_bolt: ['제우스의 벼락', false, null, null], athena_aegis: ['아테나의 방패', false, null, null],
+    hermes_wings: ['헤르메스의 날개', false, null, null], medusa_gaze: ['메두사의 시선', true, 'battle', 1],
+    artemis_hunt: ['아르테미스의 사냥', false, null, null], poseidon_wave: ['포세이돈의 해일', true, 'battle', 1],
+    hades_pact: ['하데스의 계약', false, 'run', 1], prometheus_fire: ['프로메테우스의 불', false, null, null],
+    midas_touch: ['미다스의 손', false, null, null], pandora_box: ['판도라의 상자', true, 'run', 2],
   };
-  assertEq(POWERS.length, 10);
+  assertEq(POWERS.length, 20);
+  assertEq(GREEK_POWER_IDS, Object.keys(want).slice(10));
   for (const p of POWERS) {
     const w = want[p.id];
     assert(w, 'unexpected ' + p.id);
@@ -49,7 +59,7 @@ test('powers: 10 original powers with fixed ids, kind/rarity/uses shape, in ITEM
     assertEq(getItem(p.id), p, 'registered ' + p.id);
     assert(ITEMS.includes(p));
   }
-  assertEq(JSON.parse(JSON.stringify(POWERS.map(p => p.id))).length, 10);
+  assertEq(new Set(POWERS.map(p => p.id)).size, 20);
 });
 test('powerUsesLeft: limited vs unlimited', () => {
   assertEq(powerUsesLeft('eternal_hush', {}), 1);
@@ -359,7 +369,311 @@ test('slots: guardian triple grants a real unowned power (payout 0); at cap pays
   assertEq(full.merchant.lastSpin.power, null); assertEq(full.gold, 1550); assertEq(full.powers, ['mirror_knight', 'eternal_hush']);
 });
 test('pickPowerId returns real unowned powers', () => {
-  const owned = POWERS.slice(0, 9).map(p => p.id);
-  for (let s = 1; s < 20; s++) assertEq(pickPowerId(makeRng(s), owned), POWERS[9].id);
+  const owned = POWERS.slice(0, -1).map(p => p.id);
+  for (let s = 1; s < 20; s++) assertEq(pickPowerId(makeRng(s), owned), POWERS[POWERS.length - 1].id);
   assertEq(pickPowerId(makeRng(1), POWERS.map(p => p.id)), null);
+});
+
+// ================= Greek powers =================
+const setEnemy = (run, o) => ({ ...run, battle: { ...run.battle, enemy: { ...run.battle.enemy, ...o } } });
+const setHp = (run, hp) => ({ ...run, battle: { ...run.battle, player: { ...run.battle.player, hp } }, player: { ...run.player, hp } });
+
+test('greek battle state: startBattle/startFloor reset aegisHits, petrifyTurns, burnStacks; JSON-safe', () => {
+  const b = startBattle(mkPlayer(), mkEnemy());
+  assertEq([b.aegisHits, b.petrifyTurns, b.burnStacks], [0, 0, 0]);
+  let r = battleRun(['athena_aegis', 'prometheus_fire']);
+  r = { ...r, battle: { ...r.battle, aegisHits: 2, petrifyTurns: 1, burnStacks: 3 } };
+  assertEq(JSON.parse(JSON.stringify(r.battle)), r.battle);
+  const n = startFloor(r);
+  assertEq([n.battle.aegisHits, n.battle.petrifyTurns, n.battle.burnStacks], [0, 0, 0]);
+});
+test('greek: an old battle without the new fields answers fine with every Greek passive owned', () => {
+  const own = P('zeus_bolt', 'athena_aegis', 'hermes_wings', 'artemis_hunt', 'hades_pact', 'prometheus_fire', 'midas_touch');
+  const b = withQ({ player: mkPlayer(), enemy: mkEnemy(), combo: 0, question: null, log: [] });
+  const c = answer(b, 0, { item: q, character: CHARACTERS.adventurer, ownedItems: own });
+  assertEq(c.result.damageDealt, 10 + 4);
+  const w = answer(b, 1, { item: q, character: CHARACTERS.adventurer, ownedItems: own });
+  assertEq(w.result.damageTaken, 7); assertEq(w.battle.aegisHits, 1); assertEq(w.battle.burnStacks, 1); assertEq(w.result.burn, 2);
+  assertEq(w.battle.petrifyTurns, 0);
+});
+
+// ---------- zeus_bolt ----------
+test('zeus_bolt: a correct answer adds a bolt of round(atk x 0.4) after the main hit', () => {
+  const own = P('zeus_bolt');
+  const c = answer(fresh(), 0, mkCtx({ ownedItems: own }));
+  assertEq(c.result.hits, [10]); assertEq(c.result.bolt, 4); assertEq(c.result.damageDealt, 14);
+  const w = answer(fresh(), 1, mkCtx({ ownedItems: own }));
+  assertEq(w.result.bolt, 0); assertEq(w.result.damageDealt, 0);
+  const dead = answer(fresh({}, { hp: 5 }), 0, mkCtx({ ownedItems: own }));
+  assertEq(dead.result.bolt, 0); assertEq(dead.result.hits, [10]); assert(dead.result.killed);
+  const odd = answer(fresh({ atk: 13 }), 0, mkCtx({ ownedItems: own }));
+  assertEq(odd.result.bolt, 5);
+  // void_moment wrong-answer attack is not a correct answer: no bolt
+  const er = answer(fresh({}, {}, { powerFx: { erased: true } }), 1, mkCtx({ ownedItems: own }));
+  assertEq(er.result.bolt, 0); assertEq(er.result.damageDealt, 10);
+  // with eternal_hush: both hits, then the bolt
+  const hu = answer(fresh({}, {}, { powerFx: { hush: true, noTimer: true } }), 0, mkCtx({ ownedItems: P('zeus_bolt', 'eternal_hush') }));
+  assertEq(hu.result.hits, [10, 11]); assertEq(hu.result.bolt, 4); assertEq(hu.result.damageDealt, 25);
+});
+
+// ---------- athena_aegis ----------
+test('athena_aegis: every 3rd incoming hit (after 2 hits taken) is fully blocked; counter resets', () => {
+  const own = P('athena_aegis');
+  let b = fresh();
+  const taken = [];
+  const flags = [];
+  for (let i = 0; i < 6; i++) { const r = answer(withQ(b), 1, mkCtx({ ownedItems: own })); taken.push(r.result.damageTaken); flags.push(r.result.aegis); b = r.battle; }
+  assertEq(taken, [7, 7, 0, 7, 7, 0]); assertEq(flags, [false, false, true, false, false, true]);
+  assertEq(b.aegisHits, 0); assertEq(b.player.hp, 100 - 28);
+  // without the power the counter stays put
+  assertEq(answer(fresh(), 1, mkCtx()).battle.aegisHits, 0);
+});
+test('athena_aegis order: void evasion first, then aegis, then rogue dodge, then mage barrier', () => {
+  const own = P('athena_aegis');
+  const er = answer(fresh({}, {}, { aegisHits: 2, powerFx: { erased: true } }), 1, mkCtx({ ownedItems: own }));
+  assertEq(er.result.evaded, true); assertEq(er.result.aegis, false); assertEq(er.battle.aegisHits, 2);
+  const ag = answer(fresh({ dodgesLeft: 1, barriersLeft: 1 }, {}, { aegisHits: 2 }), 1, mkCtx({ ownedItems: own }));
+  assertEq(ag.result.aegis, true); assertEq(ag.result.dodged, false); assertEq(ag.result.barrier, false);
+  assertEq(ag.battle.player.dodgesLeft, 1); assertEq(ag.battle.player.barriersLeft, 1); assertEq(ag.battle.aegisHits, 0);
+  // a dodged / barrier-blocked hit is not a hit taken
+  const dg = answer(fresh({ dodgesLeft: 1 }, {}, { aegisHits: 1 }), 1, mkCtx({ ownedItems: own, character: CHARACTERS.rogue }));
+  assertEq(dg.result.dodged, true); assertEq(dg.battle.aegisHits, 1);
+  const br = answer(fresh({ barriersLeft: 1 }, {}, { aegisHits: 1 }), 1, mkCtx({ ownedItems: own, character: CHARACTERS.mage }));
+  assertEq(br.result.barrier, true); assertEq(br.battle.aegisHits, 1);
+  // armor that reduces a hit to 0 means no hit taken (and aegis is not spent)
+  const zero = { id: 'z', hooks: { damageTakenMul: () => 0 } };
+  const z = answer(fresh({}, {}, { aegisHits: 2 }), 1, mkCtx({ ownedItems: [...own, zero] }));
+  assertEq(z.result.aegis, false); assertEq(z.battle.aegisHits, 2);
+  // armor still reduces hits that do land
+  const half = { id: 'h', hooks: { damageTakenMul: () => 0.5 } };
+  const hh = answer(fresh(), 1, mkCtx({ ownedItems: [...own, half] }));
+  assertEq(hh.result.damageTaken, 4); assertEq(hh.battle.aegisHits, 1);
+});
+
+// ---------- hermes_wings ----------
+test('hermes_wings: time x1.4; a correct answer in the first half of the limit deals x1.3', () => {
+  const own = P('hermes_wings');
+  assertEq(getItem('hermes_wings').hooks.timeMul({}), 1.4);
+  const dmg = (frac, idx = 0, extra = {}) => answer(fresh({}, {}, extra), idx, mkCtx({ ownedItems: own, answerFrac: frac })).result.damageDealt;
+  assertEq(dmg(0.3), 13); assertEq(dmg(0.5), 13); assertEq(dmg(0.51), 10); assertEq(dmg(undefined), 10); assertEq(dmg(NaN), 10);
+  assertEq(dmg(0.1, 1, { powerFx: { erased: true } }), 10, 'void_moment wrong hit gets no bonus');
+  assertEq(answer(fresh(), 0, mkCtx({ answerFrac: 0.1 })).result.damageDealt, 10, 'needs the power');
+});
+test('qtimer.answerFrac: elapsed / limit, clamped to [0, 1], frozen while paused', () => {
+  const ui = { paused: false, remainMs: 10000, deadline: 11000, limitMs: 10000 };
+  assertEq(answerFrac(ui, 1000), 0); assertEq(answerFrac(ui, 6000), 0.5); assertEq(answerFrac(ui, 99999), 1);
+  assert(Math.abs(answerFrac({ ...ui, paused: true, remainMs: 8000 }, 99999) - 0.2) < 1e-9);
+  assertEq(answerFrac({ deadline: 5 }, 1), undefined, 'no limit -> undefined');
+});
+
+// ---------- medusa_gaze ----------
+test('medusa_gaze: 2 petrified answers (no enemy damage), counter ticks on every answer; once per battle', () => {
+  const r0 = setEnemy(battleRun(['medusa_gaze']), { hp: 1000, maxHp: 1000 });
+  const r = activatePower(r0, 'medusa_gaze');
+  assertEq(r.battle.petrifyTurns, 2); assertEq(r.powerUses.medusa_gaze, 1); assertEq(r.lastPower.id, 'medusa_gaze');
+  assert(activatePower(r, 'medusa_gaze') === r, 'once per battle');
+  const hp0 = r.battle.player.hp;
+  let s = runAnswer(r, 1);
+  assertEq(s.res.result.petrified, true); assertEq(s.res.result.damageTaken, 0); assertEq(s.run.battle.player.hp, hp0);
+  assertEq(s.run.battle.petrifyTurns, 1);
+  s = runAnswer({ ...s.run, battle: withQ(s.run.battle) }, 0); // a correct answer also ticks it down
+  assertEq(s.res.result.petrified, true); assertEq(s.run.battle.petrifyTurns, 0);
+  const t = runAnswer({ ...s.run, battle: withQ(s.run.battle) }, 1);
+  assertEq(t.res.result.petrified, false); assert(t.res.result.damageTaken > 0);
+  // pure combat: a petrified enemy does not attack, so aegis/dodge are not spent
+  const pb = answer(fresh({ dodgesLeft: 1 }, {}, { petrifyTurns: 1, aegisHits: 2 }), null, mkCtx({ ownedItems: P('athena_aegis') }));
+  assertEq(pb.result.damageTaken, 0); assertEq(pb.battle.player.dodgesLeft, 1); assertEq(pb.battle.aegisHits, 2); assertEq(pb.result.aegis, false);
+  assertEq(startFloor(r).powerUses.medusa_gaze, undefined, 'battle-scoped');
+  // needs a question on screen
+  const noQ = { ...r0, battle: { ...r0.battle, question: null } };
+  assert(activatePower(noQ, 'medusa_gaze') === noQ);
+});
+
+// ---------- artemis_hunt ----------
+test('artemis_hunt: x1.6 damage against bosses only', () => {
+  const own = P('artemis_hunt');
+  assertEq(answer(fresh({}, { boss: true }), 0, mkCtx({ ownedItems: own })).result.damageDealt, 16);
+  assertEq(answer(fresh(), 0, mkCtx({ ownedItems: own })).result.damageDealt, 10);
+});
+
+// ---------- poseidon_wave ----------
+test('poseidon_wave: immediate atk x3; a kill runs the normal kill flow; once per battle', () => {
+  const r = setEnemy(battleRun(['poseidon_wave']), { hp: 1000, maxHp: 1000 });
+  const atk = r.battle.player.atk;
+  const w = activatePower(r, 'poseidon_wave');
+  assertEq(w.battle.enemy.hp, 1000 - atk * 3); assertEq(w.lastPower, { id: 'poseidon_wave', damage: atk * 3, killed: false });
+  assertEq(w.status, 'battle'); assertEq(w.powerUses.poseidon_wave, 1);
+  assert(activatePower(w, 'poseidon_wave') === w, 'once per battle');
+  const low = setEnemy(battleRun(['poseidon_wave']), { hp: 5 });
+  const k = activatePower(low, 'poseidon_wave');
+  assertEq(k.status, 'reward'); assertEq(k.gold, low.gold + killGold(low)); assertEq(k.pendingRewards.length, 3);
+  assertEq(k.lastPower, { id: 'poseidon_wave', damage: 5, killed: true });
+  assertEq(k.expGained, low.expGained + B.expPerCorrect(low.zone));
+  assertEq(startFloor(chooseReward(k, null)).powerUses.poseidon_wave, undefined, 'back next battle');
+});
+test('poseidon_wave kill heals via heal_on_kill (weapon potential)', () => {
+  const pot = { grade: 'legendary', lines: [0, 1, 2].map(() => ({ type: 'heal_on_kill', grade: 'legendary', value: 0.15 })) };
+  let r = battleRun(['poseidon_wave']);
+  r = { ...r, equip: { ...r.equip, weapon: { id: 'iron_sword', potential: pot } } };
+  r = setHp(setEnemy(r, { hp: 5 }), 10);
+  const max = r.battle.player.maxHp;
+  const k = activatePower(r, 'poseidon_wave');
+  assertEq(k.status, 'reward');
+  assertEq(k.player.hp, Math.min(max, 10 + Math.round(max * (0.15 + 0.15 + 0.15))));
+});
+
+// ---------- hades_pact ----------
+test('hades_pact: last resort after oath, revive and rewind; hp 50% then max hp -20%', () => {
+  const own = P('undying_oath', 'rewind_hand', 'hades_pact');
+  const b = fresh({ hp: 5, revivesLeft: 1 }, {}, { startHp: 80 });
+  assertEq(answer(b, 1, mkCtx({ ownedItems: own })).result.endured, true);
+  const rv = answer(b, 1, mkCtx({ ownedItems: own, powerUses: { undying_oath: 1 } }));
+  assertEq(rv.result.revived, true); assertEq(rv.result.hades, false);
+  const b0 = fresh({ hp: 5 }, {}, { startHp: 80 });
+  const rw = answer(b0, 1, mkCtx({ ownedItems: own, powerUses: { undying_oath: 1 } }));
+  assertEq(rw.result.rewound, true); assertEq(rw.result.hades, false);
+  const hd = answer(b0, 1, mkCtx({ ownedItems: own, powerUses: { undying_oath: 1, rewind_hand: 1 } }));
+  assertEq(hd.result.hades, true); assertEq(hd.result.died, false); assertEq(hd.result.powersUsed, ['hades_pact']);
+  assertEq(hd.battle.player.hp, 50); assertEq(hd.battle.player.maxHp, 80);
+  const dd = answer(b0, 1, mkCtx({ ownedItems: own, powerUses: { undying_oath: 1, rewind_hand: 1, hades_pact: 1 } }));
+  assertEq(dd.result.died, true); assertEq(dd.result.hades, false);
+  // the skeleton's own revive goes before the pact
+  const sk = answer(fresh({ hp: 5, revivesLeft: 1 }), 1, mkCtx({ ownedItems: P('hades_pact'), character: CHARACTERS.skeleton }));
+  assertEq(sk.result.revived, true); assertEq(sk.result.powersUsed, []); assertEq(sk.battle.player.maxHp, 100);
+  // odd max hp: hp = ceil(50%), clamped to the new max
+  const odd = answer(fresh({ hp: 1, maxHp: 3 }), 1, mkCtx({ ownedItems: P('hades_pact') }));
+  assertEq(odd.battle.player.maxHp, 2); assertEq(odd.battle.player.hp, 2);
+});
+test('hades_pact via run: once per run, max hp penalty persists in run.player across floors', () => {
+  const r = setHp(battleRun(['hades_pact']), 1);
+  const max = r.battle.player.maxHp;
+  const { run } = runAnswer(r, 1);
+  assertEq(run.status, 'battle'); assertEq(run.powerUses.hades_pact, 1);
+  assertEq(run.player.maxHp, Math.round(max * 0.8)); assertEq(run.player.hp, Math.min(Math.ceil(max * 0.5), Math.round(max * 0.8)));
+  const n = startFloor(run);
+  assertEq(n.battle.player.maxHp, Math.round(max * 0.8)); assertEq(n.powerUses.hades_pact, 1);
+  const n1 = setHp(n, 1);
+  const d = runAnswer({ ...n1, battle: withQ(n1.battle) }, 1).run;
+  assertEq(d.status, 'dead');
+});
+
+// ---------- prometheus_fire ----------
+test('prometheus_fire: wrong/timeout adds a burn stack (max 3); every answer burns stacks x round(atk x 0.15)', () => {
+  const own = P('prometheus_fire');
+  let b = fresh();
+  const burns = [];
+  for (let i = 0; i < 4; i++) { const r = answer(withQ(b), i % 2 ? null : 1, mkCtx({ ownedItems: own })); burns.push(r.result.burn); b = r.battle; }
+  assertEq(burns, [2, 4, 6, 6]); assertEq(b.burnStacks, 3);
+  const c = answer(withQ(b), 0, mkCtx({ ownedItems: own }));
+  assertEq(c.result.burn, 6); assertEq(c.result.damageDealt, 16); assertEq(c.battle.burnStacks, 3);
+  // a burn kill happens before the enemy attacks (enemy dies first)
+  const k = answer(fresh({}, { hp: 2 }), 1, mkCtx({ ownedItems: own }));
+  assertEq(k.result.killed, true); assertEq(k.result.damageTaken, 0);
+  // no power -> no stacks, no burn
+  const none = answer(fresh(), 1, mkCtx());
+  assertEq(none.battle.burnStacks, 0); assertEq(none.result.burn, 0);
+  // a correct answer with no stacks burns nothing
+  assertEq(answer(fresh(), 0, mkCtx({ ownedItems: own })).result.burn, 0);
+});
+
+// ---------- midas_touch ----------
+test('midas_touch: gold x1.8; merchant prices and awakening x0.8 (x character priceMul)', () => {
+  const base = battleRun([]);
+  const m = battleRun(['midas_touch']);
+  assertEq(killGold(m), Math.round(B.goldPerKill(m.zone, m.floor, false) * 1.8));
+  const both = battleRun(['midas_touch', 'golden_spirit']);
+  assertEq(killGold(both), Math.round(B.goldPerKill(m.zone, m.floor, false) * 3.6));
+  assert(killGold(base) < killGold(m));
+  const mr = merchantRun(1, 100);
+  const id = mr.merchant.stock[0];
+  const it = getItem(id);
+  assertEq(merchantPrice({ ...mr, powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * 0.8)));
+  assertEq(merchantPrice({ ...mr, character: 'rogue', powers: ['midas_touch'] }, id), Math.max(1, Math.round(priceOf(it, mr.zone) * 0.9 * 0.8)));
+  assertEq(merchantPrice(mr, id), priceOf(it, mr.zone));
+  assertEq(awakenCost(mr), 20);
+  assertEq(awakenCost({ ...mr, powers: ['midas_touch'] }), 16);
+  assertEq(awakenCost({ ...mr, character: 'rogue', powers: ['midas_touch'] }), 14);
+});
+
+// ---------- pandora_box ----------
+test('pandora_box: odds sum to 1, mostly good (positive expected value)', () => {
+  const total = PANDORA_ODDS.reduce((s, [, p]) => s + p, 0);
+  assert(Math.abs(total - 1) < 1e-9, 'sum ' + total);
+  assertEq(PANDORA_ODDS.map(([k]) => k), ['kill', 'heal', 'gold', 'curse']);
+  assert(PANDORA_ODDS.find(([k]) => k === 'curse')[1] <= 0.25, 'curse at most 25%');
+});
+test('pandora_box: each outcome via the run rng; 2 uses per run', () => {
+  const base = setHp(setEnemy(battleRun(['pandora_box']), { hp: 1000, maxHp: 1000 }), 20);
+  const seen = {};
+  const N = 400;
+  for (let s = 1; s <= N; s++) {
+    const r = { ...base, gold: 50, rngState: s };
+    const o = activatePower(r, 'pandora_box');
+    const lp = o.lastPower;
+    assertEq(lp.id, 'pandora_box'); assertEq(o.powerUses.pandora_box, 1);
+    seen[lp.outcome] = (seen[lp.outcome] || 0) + 1;
+    const max = r.battle.player.maxHp;
+    if (lp.outcome === 'kill') {
+      assertEq(o.status, 'reward'); assertEq(lp.killed, true); assertEq(o.gold, 50 + killGold(r)); assertEq(o.battle.enemy.hp, 0);
+    } else if (lp.outcome === 'heal') {
+      assertEq(o.battle.player.hp, max); assertEq(o.player.hp, max); assertEq(lp.amount, max - 20); assertEq(o.status, 'battle');
+    } else if (lp.outcome === 'gold') {
+      assertEq(o.gold, 100); assertEq(lp.amount, 50);
+    } else if (lp.outcome === 'curse') {
+      const loss = Math.min(Math.round(max * 0.2), 19);
+      assertEq(o.battle.player.hp, 20 - loss); assertEq(o.player.hp, 20 - loss); assertEq(lp.amount, loss);
+    } else assert(false, 'outcome ' + lp.outcome);
+  }
+  for (const [k, p] of PANDORA_ODDS) assert(Math.abs((seen[k] || 0) / N - p) < 0.08, `${k} ${seen[k]}`);
+  // the curse can never kill
+  let cs = 0;
+  for (let s = 1; s <= N && !cs; s++) if (activatePower({ ...base, rngState: s }, 'pandora_box').lastPower.outcome === 'curse') cs = s;
+  const c1 = activatePower({ ...setHp(base, 1), rngState: cs }, 'pandora_box');
+  assertEq(c1.battle.player.hp, 1); assertEq(c1.lastPower.amount, 0); assertEq(c1.status, 'battle');
+  // two uses per run, kept across floors
+  let seed = 0;
+  for (let s = 1; s <= N && !seed; s++) {
+    const a = activatePower({ ...base, rngState: s }, 'pandora_box');
+    if (a.lastPower.outcome !== 'kill' && activatePower(a, 'pandora_box').lastPower.outcome !== 'kill') seed = s;
+  }
+  assert(seed, 'non-kill seed');
+  const a1 = activatePower({ ...base, rngState: seed }, 'pandora_box');
+  const a2 = activatePower(a1, 'pandora_box');
+  assertEq(a2.powerUses.pandora_box, 2);
+  assert(activatePower(a2, 'pandora_box') === a2, 'no third use');
+  assertEq(startFloor(a2).powerUses.pandora_box, 2, 'run-scoped');
+});
+test('pandora_box: boss "kill" takes 40% of max hp; gold with an empty purse pays at least the kill gold', () => {
+  const r = battleRun(['pandora_box'], { floor: B.floorsPerZone });
+  let seed = 0;
+  for (let s = 1; s < 400 && !seed; s++) if (activatePower({ ...r, rngState: s }, 'pandora_box').lastPower.outcome === 'kill') seed = s;
+  const max = r.battle.enemy.maxHp;
+  const k = activatePower({ ...r, rngState: seed }, 'pandora_box');
+  assertEq(k.status, 'battle'); assertEq(k.battle.enemy.hp, max - Math.round(max * 0.4)); assertEq(k.lastPower.damage, Math.round(max * 0.4));
+  assertEq(k.lastPower.killed, false);
+  const g0 = battleRun(['pandora_box']);
+  let gs = 0;
+  for (let s = 1; s < 400 && !gs; s++) if (activatePower({ ...g0, gold: 0, rngState: s }, 'pandora_box').lastPower.outcome === 'gold') gs = s;
+  const g = activatePower({ ...g0, gold: 0, rngState: gs }, 'pandora_box');
+  assertEq(g.gold, killGold(g0)); assertEq(g.lastPower.amount, killGold(g0));
+});
+
+// ---------- interactions ----------
+test('greek interactions: void_moment + petrify, aegis + undying_oath, rewind before hades (run), zeus + artemis', () => {
+  // void_moment on a petrified turn: my attack still lands, nothing hits me
+  const v = answer(fresh({}, {}, { powerFx: { erased: true }, petrifyTurns: 1 }), 1, mkCtx());
+  assertEq(v.result.damageDealt, 10); assertEq(v.result.damageTaken, 0); assertEq(v.battle.petrifyTurns, 0);
+  // aegis blocking a lethal 3rd hit does not spend undying_oath
+  const a = answer(fresh({ hp: 3 }, {}, { aegisHits: 2 }), 1, mkCtx({ ownedItems: P('athena_aegis', 'undying_oath') }));
+  assertEq(a.result.aegis, true); assertEq(a.result.powersUsed, []); assertEq(a.battle.player.hp, 3);
+  // rewind before hades in a real run
+  const r = setHp(battleRun(['rewind_hand', 'hades_pact']), 1);
+  let s = runAnswer(r, 1);
+  assertEq(s.res.result.rewound, true); assertEq(s.run.powerUses.rewind_hand, 1); assertEq(s.run.powerUses.hades_pact, undefined);
+  const r2 = setHp(s.run, 1);
+  s = runAnswer({ ...r2, battle: withQ(r2.battle) }, 1);
+  assertEq(s.res.result.hades, true); assertEq(s.run.status, 'battle'); assertEq(s.run.powerUses.hades_pact, 1);
+  // zeus + artemis on a boss: the bolt is flat atk-based (no multipliers)
+  const z = answer(fresh({}, { boss: true }), 0, mkCtx({ ownedItems: P('zeus_bolt', 'artemis_hunt') }));
+  assertEq(z.result.damageDealt, 16 + 4);
 });

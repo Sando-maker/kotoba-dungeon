@@ -11,7 +11,7 @@ import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './s
 import { getPower, POWER_CAP } from './powers.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
-import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
+import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs, answerFrac } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
 import { h, zoneLabel, confirmStep } from './uikit.js';
 import * as fx from './fx.js';
@@ -216,6 +216,7 @@ function onAnswer(idx) {
   const r = answer(run0.battle, idx, {
     item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
     ownedItems: hookItems(run0), powerUses: run0.powerUses,
+    answerFrac: idx === null ? undefined : answerFrac(state.ui, Date.now()),
   });
   const run = onAnswered(run0, r, item);
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);

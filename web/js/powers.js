@@ -8,8 +8,10 @@
 // Activation effects are stored in run.battle.powerFx and consumed by the next combat.answer:
 //   hush (2nd full hit on a correct answer), erased (enemy attack evaded + attack lands even if wrong),
 //   noTimer (the UI stops the question timer while set: eternal_hush and clear_sight).
-// Passive rules live in combat.answer (thousand_fists, fuse_spirit, undying_oath, rewind_hand) or plain hooks
-// (golden_spirit: goldMul / slotPairMul, mirror_knight: reflect).
+// Passive rules live in combat.answer (thousand_fists, fuse_spirit, undying_oath, rewind_hand, zeus_bolt,
+// athena_aegis, prometheus_fire, hades_pact) or plain hooks (golden_spirit: goldMul / slotPairMul, mirror_knight:
+// reflect, hermes_wings: timeMul / damageMul, artemis_hunt: damageMul, midas_touch: goldMul / priceMul).
+// Greek actives: medusa_gaze sets battle.petrifyTurns; poseidon_wave / pandora_box resolve in run.activatePower.
 export const POWER_CAP = 2;
 
 const P = (id, name, active, usesPer, uses, desc, hooks) =>
@@ -36,10 +38,62 @@ export const POWERS = [
     '지금 싸우는 적을 즉시 쓰러뜨린다. 보스는 최대 체력의 50% 피해. 런마다 1회.'),
   P('undying_oath', '불사의 맹세', false, 'battle', 1,
     '전투마다 1회, 체력이 1 아래로 떨어지지 않는다.'),
+  // ---- Greek powers (그리스 신화) ----
+  P('zeus_bolt', '제우스의 벼락', false, null, null,
+    '정답마다 벼락이 한 번 더 떨어진다(공격력의 40%).'),
+  P('athena_aegis', '아테나의 방패', false, null, null,
+    '전투 중 공격을 2번 맞을 때마다, 그다음 공격 1번을 완전히 막는다.'),
+  P('hermes_wings', '헤르메스의 날개', false, null, null,
+    '제한시간 +40%. 제한시간의 절반 안에 맞히면 데미지 ×1.3.',
+    { timeMul: () => HERMES_TIME_MUL, damageMul: (c = {}) => (c.correct && Number.isFinite(c.answerFrac) && c.answerFrac <= 0.5 ? HERMES_FAST_MUL : 1) }),
+  P('medusa_gaze', '메두사의 시선', true, 'battle', 1,
+    '적을 2턴 동안 돌로 만든다. 그동안 적은 공격하지 못한다. 전투마다 1회.'),
+  P('artemis_hunt', '아르테미스의 사냥', false, null, null,
+    '보스에게 주는 데미지 ×1.6.', { damageMul: (c = {}) => (c.enemy && c.enemy.boss ? ARTEMIS_BOSS_MUL : 1) }),
+  P('poseidon_wave', '포세이돈의 해일', true, 'battle', 1,
+    '해일을 일으켜 적에게 즉시 공격력×3 피해를 준다. 전투마다 1회.'),
+  P('hades_pact', '하데스의 계약', false, 'run', 1,
+    '쓰러지는 순간 체력 50%로 되살아난다. 대신 이번 런 동안 최대 체력이 20% 줄어든다. 런마다 1회.'),
+  P('prometheus_fire', '프로메테우스의 불', false, null, null,
+    '틀릴 때마다 적에게 화상을 1겹 입힌다(최대 3겹). 답할 때마다 화상 1겹당 공격력의 15% 피해.'),
+  P('midas_touch', '미다스의 손', false, null, null,
+    '얻는 골드 ×1.8, 상인 가격 ×0.8.', { goldMul: () => 1.8, priceMul: () => 0.8 }),
+  P('pandora_box', '판도라의 상자', true, 'run', 2,
+    '상자를 연다: 적 즉사(보스는 최대 체력 40% 피해) / 체력 전부 회복 / 골드 2배 / 꽝(체력 20% 피해). 런마다 2회.'),
 ];
+
+export const GREEK_POWER_IDS = ['zeus_bolt', 'athena_aegis', 'hermes_wings', 'medusa_gaze', 'artemis_hunt',
+  'poseidon_wave', 'hades_pact', 'prometheus_fire', 'midas_touch', 'pandora_box'];
+
+// Greek power numbers (combat.js / run.js read these).
+export const ZEUS_BOLT_MUL = 0.4;      // bolt = round(atk × 0.4) after the main hit on a correct answer
+export const AEGIS_EVERY = 3;         // every 3rd incoming hit blocked (after AEGIS_EVERY − 1 hits taken)
+export const HERMES_TIME_MUL = 1.4;
+export const HERMES_FAST_MUL = 1.3;   // correct with ctx.answerFrac ≤ 0.5
+export const PETRIFY_TURNS = 2;
+export const ARTEMIS_BOSS_MUL = 1.6;
+export const POSEIDON_ATK_MUL = 3;
+export const HADES_HP_FRAC = 0.5;     // revive at ceil(maxHp × 0.5) ...
+export const HADES_MAXHP_MUL = 0.8;   // ... then maxHp = round(maxHp × 0.8) for the rest of the run
+export const BURN_MAX = 3;
+export const BURN_ATK_MUL = 0.15;     // per stack per answer: round(atk × 0.15)
+// Pandora's box outcomes [id, probability] (rolled with the run rng, in this order):
+//   kill  30%: normal enemy dies (normal kill flow); boss loses round(40% maxHp) (killed if that empties it)
+//   heal  25%: hp = maxHp
+//   gold  25%: gold += max(gold, killGold) (×2, never a dud on an empty purse)
+//   curse 20%: hp −round(20% maxHp), never below 1
+// 80% of outcomes help (a kill alone is worth a whole floor), the curse cannot kill: clearly positive EV.
+export const PANDORA_ODDS = [['kill', 0.3], ['heal', 0.25], ['gold', 0.25], ['curse', 0.2]];
+export const PANDORA_BOSS_FRAC = 0.4;
+export const PANDORA_CURSE_FRAC = 0.2;
 
 const BY_ID = new Map(POWERS.map(p => [p.id, p]));
 export const getPower = (id) => BY_ID.get(id);
+
+// Merchant price multiplier from owned powers' priceMul hooks (midas_touch); shop.merchantPrice and
+// potential.awakenCost multiply it with the character's priceMul.
+export const powerPriceMul = (powerIds = []) => (Array.isArray(powerIds) ? powerIds : [])
+  .reduce((m, id) => { const p = BY_ID.get(id); return m * (p && p.hooks && p.hooks.priceMul ? p.hooks.priceMul() : 1); }, 1);
 
 // Uses left for power `id` given run.powerUses (Infinity when unlimited, 0 for unknown ids).
 export function powerUsesLeft(id, powerUses = {}) {
