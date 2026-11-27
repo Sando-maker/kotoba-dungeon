@@ -308,7 +308,18 @@ test('monsters: new normal monsters and bosses are in their tiers (old ones kept
   }
   assert(names(BOSSES[0]).includes('거대 달팽이 여왕') && names(BOSSES[0]).includes('킹 슬라임'));
   assert(names(BOSSES[2]).includes('용암 마인') && names(BOSSES[2]).includes('마왕'));
-  assertEq(MONSTERS.flat().length, 18); assertEq(BOSSES.flat().length, 8);
+  assertEq(MONSTERS.flat().length, 30); assertEq(BOSSES.flat().length, 11);
+});
+test('monsters: the 12 mythic monsters and 3 bosses sit in their tiers with an emoji fallback', () => {
+  const names = (pool) => pool.map(([n]) => n);
+  const want = [[0, ['반딧불 도깨비불', '이끼 거북', '젤리 문어', '가시 고슴도치']], [1, ['늑대인간', '오크 전사', '사티로스', '가고일']],
+    [2, ['리치', '키메라', '그림자 암살자', '수정 골렘']]];
+  for (const [t, ns] of want) for (const n of ns) assert(names(MONSTERS[t]).includes(n), `${n} in tier ${t}`);
+  assert(names(BOSSES[1]).includes('미노타우로스') && names(BOSSES[1]).includes('사이클롭스'), 'tier 1 bosses');
+  assert(names(BOSSES[2]).includes('머리 셋 히드라'), 'hydra tier 2');
+  for (const [n, e] of [...MONSTERS.flat(), ...BOSSES.flat()]) assert(typeof e === 'string' && e.length > 0, `${n} emoji`);
+  const all = [...MONSTERS.flat(), ...BOSSES.flat()].map(([n]) => n);
+  assertEq(new Set(all).size, all.length, 'names unique');
 });
 test('power logs use the renamed powers', () => {
   const sw = answer({ ...fresh(), powerFx: { hush: true } }, 0, mkCtx());

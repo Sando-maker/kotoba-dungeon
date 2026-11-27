@@ -6,9 +6,14 @@ import { MONSTER_SPRITES } from './monsters.js';
 import { BOSS_SPRITES } from './bosses.js';
 import { POWER_SPRITES } from './powers.js';
 import { SYMBOL_SPRITES } from './symbols.js';
+import { MYTHIC_MONSTER_SPRITES, MYTHIC_BOSS_SPRITES } from './mythic.js';
+import { GREEK_POWER_SPRITES } from './greek.js';
+import { ITEM_SPRITES } from './items.js';
 import { h } from '../uikit.js';
 
-export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...BOSS_SPRITES, ...POWER_SPRITES, ...SYMBOL_SPRITES };
+const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
+export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
+  ...ALL_POWER_SPRITES, ...SYMBOL_SPRITES, ...ITEM_SPRITES };
 
 // Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.
 const ENEMY_KEYS = {
@@ -20,11 +25,15 @@ const ENEMY_KEYS = {
   '용': 'dragon', '마왕': 'demon_lord',
   '달팽이': 'snail', '두더지': 'mole', '나무 정령': 'treant', '미믹 상자': 'mimic', '해골 기사': 'skeleton_knight', '하피': 'harpy',
   '거대 달팽이 여왕': 'snail_queen', '용암 마인': 'lava_fiend',
+  '반딧불 도깨비불': 'will_o_wisp', '이끼 거북': 'moss_turtle', '젤리 문어': 'jelly_octopus', '가시 고슴도치': 'hedgehog',
+  '늑대인간': 'werewolf', '오크 전사': 'orc_warrior', '사티로스': 'satyr', '가고일': 'gargoyle',
+  '리치': 'lich', '키메라': 'chimera', '그림자 암살자': 'shadow_assassin', '수정 골렘': 'crystal_golem',
+  '미노타우로스': 'minotaur', '사이클롭스': 'cyclops', '머리 셋 히드라': 'hydra',
 };
 
 export function spriteKeyForCharacter(id) { return CHARACTER_SPRITES[id] ? id : 'adventurer'; }
 // Power spirit (powers.js id) -> 'power_<id>'; slot symbol (slots.js SYMBOLS) -> 'slot_<symbol>'; unknown -> null.
-export function spriteKeyForPower(id) { return POWER_SPRITES[`power_${id}`] ? `power_${id}` : null; }
+export function spriteKeyForPower(id) { return ALL_POWER_SPRITES[`power_${id}`] ? `power_${id}` : null; }
 export function spriteKeyForSymbol(sym) { return SYMBOL_SPRITES[`slot_${sym}`] ? `slot_${sym}` : null; }
 export function spriteKeyForEnemy(name) {
   const key = Object.prototype.hasOwnProperty.call(ENEMY_KEYS, name) ? ENEMY_KEYS[name] : null;

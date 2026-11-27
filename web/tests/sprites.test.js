@@ -3,9 +3,7 @@ import { MONSTERS, BOSSES } from '../js/combat.js';
 import { CHARACTERS } from '../js/characters.js';
 import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
 import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
-import { POWERS as ALL_POWERS, GREEK_POWER_IDS } from '../js/powers.js';
-// Greek spirits (and their fx) are drawn in a later task; until then only the original powers are checked here.
-const POWERS = ALL_POWERS.filter(p => !GREEK_POWER_IDS.includes(p.id));
+import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
 import { SYMBOLS } from '../js/slots.js';
 import { render as renderGallery } from '../js/ui/sprites.js';
 
@@ -18,10 +16,10 @@ test('sprites: palette has at most 16 colours and one key per colour', () => {
   assertEq(new Set(PALETTE_KEYS).size, PALETTE_KEYS.length, 'keys unique');
 });
 
-test('sprites: 48 sprites (6 characters + 18 monsters + 8 bosses + 10 power spirits + 6 slot symbols)', () => {
+test('sprites: 74 sprites (6 characters + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
   assertEq(Object.keys(CHARACTERS).length, 6);
-  assertEq(Object.keys(SPRITES).length, 6 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length);
-  assertEq(Object.keys(SPRITES).length, 48);
+  assertEq(Object.keys(SPRITES).length, 6 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
+  assertEq(Object.keys(SPRITES).length, 74);
 });
 
 test('sprites: every frame is exactly h rows of w palette chars', () => {
@@ -89,10 +87,12 @@ test('sprites: spriteEl is pixelated and integer-scaled', () => {
 
 // Sprites added with the merchant/powers update: strict geometry, palette and outline rules.
 const NEW_CHARS = ['mage', 'rogue', 'archer'];
-const NEW_MONSTERS = ['달팽이', '두더지', '나무 정령', '미믹 상자', '해골 기사', '하피'];
-const NEW_BOSSES = ['거대 달팽이 여왕', '용암 마인'];
+const NEW_MONSTERS = ['달팽이', '두더지', '나무 정령', '미믹 상자', '해골 기사', '하피',
+  '반딧불 도깨비불', '이끼 거북', '젤리 문어', '가시 고슴도치', '늑대인간', '오크 전사', '사티로스', '가고일',
+  '리치', '키메라', '그림자 암살자', '수정 골렘'];
+const NEW_BOSSES = ['거대 달팽이 여왕', '용암 마인', '미노타우로스', '사이클롭스', '머리 셋 히드라'];
 const newKeys = () => [...NEW_CHARS.map(spriteKeyForCharacter), ...[...NEW_MONSTERS, ...NEW_BOSSES].map(spriteKeyForEnemy),
-  ...POWERS.map(p => spriteKeyForPower(p.id)), ...SYMBOLS.map(spriteKeyForSymbol)];
+  ...POWERS.map(p => spriteKeyForPower(p.id)), ...SYMBOLS.map(spriteKeyForSymbol), 'item_awaken_stone'];
 
 test('sprites: new characters have their own 32x32 sprite (idle x2 + attack)', () => {
   for (const id of NEW_CHARS) {
@@ -115,6 +115,12 @@ test('sprites: every power has a 32x32 spirit power_<id> with idle x2', () => {
     assert(s, k); assertEq([s.w, s.h], [32, 32], k); assertEq(s.frames.idle.length, 2, k);
   }
   assertEq(spriteKeyForPower('nope'), null);
+  for (const id of GREEK_POWER_IDS) assertEq(spriteKeyForPower(id), `power_${id}`, id);
+});
+test('sprites: awakening stone icon item_awaken_stone is 16x16 or 24x24 with idle x2', () => {
+  const s = SPRITES.item_awaken_stone;
+  assert(s && s.w === s.h && (s.w === 16 || s.w === 24), 'item_awaken_stone size');
+  assertEq(s.frames.idle.length, 2);
 });
 test('sprites: every slot symbol has slot_<symbol> at 16x16 or 24x24', () => {
   for (const sym of SYMBOLS) {
@@ -160,5 +166,5 @@ test('gallery (?debug=sprites) shows every sprite key in its sections', () => {
   const shown = new Set([...root.querySelectorAll('[data-sprite]')].map(el => el.dataset.sprite));
   for (const key of Object.keys(SPRITES)) assert(shown.has(key), `gallery misses ${key}`);
   const titles = [...root.querySelectorAll('h3')].map(e => e.textContent).join('|');
-  for (const t of ['캐릭터', '몬스터', '보스', '정령(권능)', '슬롯 그림']) assert(titles.includes(t), `section ${t}`);
+  for (const t of ['캐릭터', '몬스터', '보스', '정령(권능)', '슬롯 그림', '아이템']) assert(titles.includes(t), `section ${t}`);
 });

@@ -3,9 +3,7 @@ import { test, assert, assertEq } from './harness.js';
 import { h } from '../js/uikit.js';
 import { spriteEl } from '../js/sprites/index.js';
 import * as fx from '../js/fx.js';
-import { POWERS as ALL_POWERS, GREEK_POWER_IDS } from '../js/powers.js';
-// Greek spirits (and their fx) are drawn in a later task; until then only the original powers are checked here.
-const POWERS = ALL_POWERS.filter(p => !GREEK_POWER_IDS.includes(p.id));
+import { POWERS } from '../js/powers.js';
 import { newRun, startFloor, afterBattle, chooseReward, addItem, activatePower, TOOL_CAP } from '../js/run.js';
 import { defaultMeta } from '../js/meta.js';
 import { B } from '../js/balance.js';

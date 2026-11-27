@@ -1,5 +1,5 @@
 // Debug gallery (?debug=sprites): every sprite at x3, idle animating; characters also show the attack frame.
-// Sections: characters, monsters, bosses, power spirits, slot symbols.
+// Sections: characters, monsters, bosses, power spirits (incl. Greek), slot symbols, items.
 // Optional &scale=N to inspect pixels, &only=key1,key2 to show just those sprites.
 import { h } from '../uikit.js';
 import { CHARACTERS } from '../characters.js';
@@ -10,6 +10,7 @@ import { SPRITES, spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyF
 
 const params = new URLSearchParams(location.search);
 const only = params.get('only') ? params.get('only').split(',') : null;
+const ITEM_NAMES = { item_awaken_stone: '각성석' };
 const SYMBOL_NAMES = { cherry: '체리', bell: '종', diamond: '다이아', star: '별', seven: '세븐', guardian: '정령' };
 
 function card(key, name, scale, withAttack) {
@@ -40,7 +41,9 @@ export function render(root, state, actions) {
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),
       h('div', { class: 'gallery-grid' }, enemies(BOSSES))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '정령(권능)'),
-      h('div', { class: 'gallery-grid' }, POWERS.filter(p => spriteKeyForPower(p.id)).map(p => card(spriteKeyForPower(p.id), p.name, scale, false)))),
+      h('div', { class: 'gallery-grid' }, POWERS.map(p => card(spriteKeyForPower(p.id), p.name, scale, false)))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '슬롯 그림'),
-      h('div', { class: 'gallery-grid' }, SYMBOLS.map(s => card(spriteKeyForSymbol(s), SYMBOL_NAMES[s] || s, scale, false))))));
+      h('div', { class: 'gallery-grid' }, SYMBOLS.map(s => card(spriteKeyForSymbol(s), SYMBOL_NAMES[s] || s, scale, false)))),
+    h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '아이템'),
+      h('div', { class: 'gallery-grid' }, Object.entries(ITEM_NAMES).map(([key, name]) => card(key, name, scale, false))))));
 }
