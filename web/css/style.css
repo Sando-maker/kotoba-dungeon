@@ -832,8 +832,13 @@ h2, h3 { margin: 0; }
   .gold-banner strong { font-size: 1.25rem; }
   .eq-name, .pw-name { white-space: normal; }
 }
+.show-xs { display: none; }
 @media (max-width: 420px) {
   .hud .mini-bar { display: none; }
+  .hide-xs { display: none; }
+  .show-xs { display: inline; }
+  .fighter.player .f-name { gap: 3px; }
+  .fighter.player .f-name .tag { padding: 1px 5px; flex-shrink: 0; }
 }
 @media (max-width: 340px) {
   .char-grid { grid-template-columns: 1fr; }

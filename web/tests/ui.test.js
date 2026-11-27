@@ -226,3 +226,39 @@ test('reward: legendary card has the special frame and spirit; tool card disable
   assert(cards[1].disabled && cards[1].textContent.includes('가득'), 'tools full');
   assert(cards[2].textContent.includes('장착 교체: 현재 가죽 갑옷 → 새 사슬 갑옷'));
 });
+
+// ---- fix round 1 ----
+import { confirmStep, CONFIRM_GAP_MS } from '../js/uikit.js';
+test('slots: under reduced motion a second tap right after a spin is locked out (no double bet)', () => {
+  fx.setReducedMotion(true);
+  try {
+    const run = merchantRun();
+    const spun = { ...run, merchant: { ...run.merchant, lastSpin: { reels: ['bell', 'star', 'cherry'], bet: 50, payout: 0, power: null } } };
+    let spins = 0;
+    let keys = null;
+    const a = { setKeys: (f) => { keys = f; }, spin: () => { spins += 1; }, closeSlots: noop, slotDone: noop };
+    // what main.js sets after a spin: not animating (reduced motion), but locked for SPIN_LOCK_MS
+    const slot = { animating: !fx.prefersReducedMotion(), id: 1, lockUntil: Date.now() + slots.SPIN_LOCK_MS };
+    assertEq(slot.animating, false);
+    assert(slots.spinLocked(slot, Date.now()), 'locked right after the spin');
+    assert(!slots.spinLocked(slot, slot.lockUntil + 1), 'unlocked afterwards');
+    const root = h('div');
+    slots.render(root, { run: spun, slot }, a);
+    const bets = [...root.querySelectorAll('.btn-bet')];
+    assert(bets.every(b => b.disabled), 'bets disabled during the lock');
+    bets[0].click();
+    keys({ code: 'Digit1', key: '1' });
+    assertEq(spins, 0, 'second tap / key ignored');
+    assert(root.querySelector('.slot-result.is-none'), 'result shown at once');
+    root.remove();
+  } finally { fx.setReducedMotion(null); }
+});
+
+test('confirmStep: first tap asks, a double-tap waits, a later tap goes; another item asks again', () => {
+  assertEq(confirmStep(null, 'merchant', 'a', 1000), 'ask');
+  const pick = { screen: 'merchant', id: 'a', at: 1000 };
+  assertEq(confirmStep(pick, 'merchant', 'a', 1000 + CONFIRM_GAP_MS - 1), 'wait');
+  assertEq(confirmStep(pick, 'merchant', 'a', 1000 + CONFIRM_GAP_MS), 'go');
+  assertEq(confirmStep(pick, 'merchant', 'b', 5000), 'ask');
+  assertEq(confirmStep(pick, 'reward', 'a', 5000), 'ask');
+});

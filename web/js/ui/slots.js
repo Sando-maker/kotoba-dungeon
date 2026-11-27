@@ -8,6 +8,10 @@ import { h } from '../uikit.js';
 
 export const SYMBOL_NAME = { cherry: '체리', bell: '종', diamond: '다이아', star: '별', seven: '세븐', guardian: '정령' };
 export const SPIN_MS = 1200; // last reel stops here; the reels stop staggered at 50% / 75% / 100%
+// After a spin the bets stay locked at least this long, also under reduced motion (no animation), so a
+// double-tap on a bet can never place two bets.
+export const SPIN_LOCK_MS = 400;
+export const spinLocked = (slot, now) => !!slot && (!!slot.animating || (Number(slot.lockUntil) || 0) > now);
 const REASON = { spins: '이번 방문에는 더 돌릴 수 없어요 (남은 0회)', gold: '걸 골드가 없어요' };
 
 const symEl = (sym, scale = 5) => spriteEl(spriteKeyForSymbol(sym), { scale, className: 'sp-sym', label: SYMBOL_NAME[sym] });
@@ -65,6 +69,7 @@ export function render(root, state, actions) {
   const m = run.merchant || { spinsLeft: 0, lastSpin: null };
   const gold = run.gold || 0;
   const animating = !!(state.slot && state.slot.animating);
+  const locked = spinLocked(state.slot, Date.now());
   const last = m.lastSpin && Array.isArray(m.lastSpin.reels) && m.lastSpin.reels.length === 3 ? m.lastSpin : null;
   const why = canSpin(run);
   // While animating, the gold shown is the amount before the payout (bet already taken).
@@ -74,7 +79,7 @@ export function render(root, state, actions) {
     symEl(last ? last.reels[i] : ['seven', 'guardian', 'seven'][i])));
 
   const bets = BET_FRACTIONS.map((f, i) => h('button', {
-    class: 'btn btn-bet', disabled: animating || why !== null, onclick: () => actions.spin(f),
+    class: 'btn btn-bet', disabled: locked || why !== null, onclick: () => actions.spin(f),
     'aria-label': `골드 ${betFor(gold, f)} 걸고 돌리기`,
   },
   h('span', { class: 'bet-pct' }, h('kbd', {}, String(i + 1)), ` ${Math.round(f * 100)}%`),
@@ -114,6 +119,10 @@ export function render(root, state, actions) {
     table,
     h('button', { class: 'btn btn-full', onclick: actions.closeSlots }, '상인에게 돌아가기')));
 
+  if (locked && !animating) { // reduced motion: re-enable the bets once the lock has passed
+    const slot = state.slot;
+    setTimeout(() => { if (state.slot === slot && root.isConnected) actions.slotDone(); }, Math.max(0, slot.lockUntil - Date.now()) + 10);
+  }
   if (animating && last) {
     const spinId = state.slot.id;
     animate(reels, last.reels, () => { if (state.slot && state.slot.id === spinId) actions.slotDone(); });
@@ -121,7 +130,7 @@ export function render(root, state, actions) {
 
   actions.setKeys((e) => {
     const n = /^(?:Digit|Numpad)([1-3])$/.exec(e.code);
-    if (n) { if (!animating && why === null) actions.spin(BET_FRACTIONS[Number(n[1]) - 1]); return true; }
+    if (n) { if (!spinLocked(state.slot, Date.now()) && why === null) actions.spin(BET_FRACTIONS[Number(n[1]) - 1]); return true; }
     if (e.key === 'Escape') { actions.closeSlots(); return true; }
     return false;
   });

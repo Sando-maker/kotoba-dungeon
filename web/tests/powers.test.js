@@ -227,6 +227,12 @@ test('fixed_fate: normal enemy killed through the normal kill flow (gold, reward
   assertEq(k.pendingRewards.length, 3); assertEq(k.powerUses.fixed_fate, 1);
   assertEq(k.lastPower.id, 'fixed_fate'); assertEq(k.lastPower.killed, true);
   assertEq(k.battle.enemy.hp, 0);
+  assertEq(k.expGained, r.expGained + B.expPerCorrect(r.zone), 'kill EXP like one correct answer');
+  assertEq(k.level * 1000 + k.exp, r.level * 1000 + r.exp + B.expPerCorrect(r.zone), 'no level-up at this exp');
+  assertEq(k.wrongThisRun, r.wrongThisRun, 'nothing recorded as wrong');
+  // a boss hit that does not kill grants nothing
+  const boss = battleRun(['fixed_fate'], { floor: B.floorsPerZone });
+  assertEq(activatePower(boss, 'fixed_fate').expGained, boss.expGained);
   // run-scoped: still spent on the next floor
   const next = startFloor(chooseReward(k, null));
   assert(activatePower({ ...next, battle: withQ(next.battle) }, 'fixed_fate').powerUses.fixed_fate === 1);

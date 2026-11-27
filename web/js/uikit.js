@@ -62,6 +62,14 @@ export function typeInstruction(item) {
   }[item.type] || '';
 }
 
+// Two-tap confirmation (equipment replacement): 'ask' on the first tap (or a different item), 'wait' when the
+// second tap comes within CONFIRM_GAP_MS (a double-tap must not skip the question), else 'go'.
+export const CONFIRM_GAP_MS = 300;
+export function confirmStep(pick, screen, id, now) {
+  if (!pick || pick.screen !== screen || pick.id !== id) return 'ask';
+  return now - (Number(pick.at) || 0) < CONFIRM_GAP_MS ? 'wait' : 'go';
+}
+
 export const CHAR_EMOJI = { adventurer: '⚔️', skeleton: '💀', robot: '🤖', mage: '🔮', rogue: '🗡️', archer: '🏹' };
 export const KIND_ICON = { weapon: '🗡️', armor: '🛡️', accessory: '💍', tool: '🧪', ability: '✨', power: '🌟' };
 export const KIND_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구', tool: '도구', ability: '이능력', power: '권능' };

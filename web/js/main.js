@@ -13,7 +13,7 @@ import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
-import { h, zoneLabel } from './uikit.js';
+import { h, zoneLabel, confirmStep } from './uikit.js';
 import * as fx from './fx.js';
 
 import * as title from './ui/title.js';
@@ -28,6 +28,7 @@ import * as sprites from './ui/sprites.js';
 import * as merchant from './ui/merchant.js';
 import * as slots from './ui/slots.js';
 import { rewardBlock, replacedBy } from './ui/reward.js';
+import { spinLocked, SPIN_LOCK_MS } from './ui/slots.js';
 
 const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites, merchant, slots };
 const root = document.getElementById('app');
@@ -432,9 +433,10 @@ const actions = {
     const it = id === null ? null : getItem(id);
     if (it && rewardBlock(state.run, it)) return;
     // Replacing equipped gear takes a second tap on the same card.
-    if (it && replacedBy(state.run, it) && !(state.confirmPick && state.confirmPick.id === id)) {
-      state.confirmPick = { screen: 'reward', id };
-      return render();
+    if (it && replacedBy(state.run, it)) {
+      const step = confirmStep(state.confirmPick, 'reward', id, Date.now());
+      if (step === 'wait') return;
+      if (step === 'ask') { state.confirmPick = { screen: 'reward', id, at: Date.now() }; return render(); }
     }
     state.confirmPick = null;
     let next;
@@ -454,9 +456,10 @@ const actions = {
     const it = getItem(id);
     if (!it) return;
     const replacing = SLOTS.includes(it.kind) && run.equip && run.equip[it.kind];
-    if (replacing && !(state.confirmPick && state.confirmPick.id === id)) {
-      state.confirmPick = { screen: 'merchant', id };
-      return render();
+    if (replacing) {
+      const step = confirmStep(state.confirmPick, 'merchant', id, Date.now());
+      if (step === 'wait') return;
+      if (step === 'ask') { state.confirmPick = { screen: 'merchant', id, at: Date.now() }; return render(); }
     }
     state.confirmPick = null;
     const next = shopBuy(run, id);
@@ -470,16 +473,16 @@ const actions = {
   closeSlots() { state.slot = null; if (state.run && state.run.status === 'merchant') go('merchant'); },
   spin(fraction) {
     const run = state.run;
-    if (!run || run.status !== 'merchant' || state.screen !== 'slots' || (state.slot && state.slot.animating)) return;
+    if (!run || run.status !== 'merchant' || state.screen !== 'slots' || spinLocked(state.slot, Date.now())) return;
     const next = slotSpin(run, fraction);
     if (next === run) return;
     state.run = next;
     persistRun(); // result, payout and spins left are stored before the reels move
-    state.slot = { animating: !fx.prefersReducedMotion(), id: Date.now() };
+    state.slot = { animating: !fx.prefersReducedMotion(), id: Date.now(), lockUntil: Date.now() + SPIN_LOCK_MS };
     render();
   },
-  slotDone() {
-    if (!state.slot || !state.slot.animating) return;
+  slotDone() { // reels stopped (or the reduced-motion lock passed): show the result / re-enable the bets
+    if (!state.slot) return;
     state.slot = { ...state.slot, animating: false };
     if (state.screen === 'slots') render();
   },

@@ -229,7 +229,7 @@ const spendPowers = (uses, ids) => ids.reduce((u, id) => ({ ...u, [id]: (Number.
 // on screen (fixed_fate needs no question) and uses left; otherwise the same run is returned (identity).
 // Effects: still_world -> powerFx {stillWorld, noTimer}; erased_seconds -> powerFx {erased}; clear_sight -> 2 wrong
 // choices removed now + powerFx {noTimer}; fixed_fate -> normal enemy killed (normal kill flow: gold, afterBattle
-// rewards) or boss hp −round(50% maxHp) (killed the same way if that empties it).
+// rewards, plus B.expPerCorrect(zone) EXP) or boss hp −round(50% maxHp) (killed the same way if that empties it).
 // run.lastPower = {id, damage, killed} describes the activation for the UI (damage/killed only matter for fixed_fate).
 export function activatePower(run, id) {
   const p = getPower(id);
@@ -252,7 +252,8 @@ export function activatePower(run, id) {
     const killed = enemy.hp <= 0;
     const log = [...(b.log || []), `운명 고정: ${e.name}에게 ${damage} 데미지`, ...(killed ? [`${e.name} 처치!`] : [])];
     const r = { ...spent, battle: { ...b, enemy, log }, lastPower: { id, damage, killed } };
-    return killed ? afterBattle({ ...r, gold: (r.gold || 0) + killGold(r) }, true) : r;
+    // A kill pays like one correct answer (combo 0, expMul 1) plus the normal kill gold; nothing goes to the wrong notes.
+    return killed ? afterBattle(gainExp({ ...r, gold: (r.gold || 0) + killGold(r) }, B.expPerCorrect(r.zone)), true) : r;
   }
   return run;
 }
