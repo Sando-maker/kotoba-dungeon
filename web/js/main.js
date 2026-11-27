@@ -6,6 +6,7 @@ import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
 import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem } from './run.js';
+import { leaveMerchant } from './shop.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
@@ -135,6 +136,11 @@ async function enterBattle() {
   let run = state.run;
   if (!run) return go('title');
   if (run.status === 'reward') return go('reward');
+  if (run.status === 'merchant') {
+    // TODO(Task 5): show the merchant/slot screen instead; until then the merchant is skipped.
+    run = state.run = leaveMerchant(run);
+    persistRun();
+  }
   if (run.status !== 'battle') return finishRun();
   let zd;
   try { zd = await ensureZone(run.zone); } catch (e) { return showError('문제 데이터를 불러오지 못했습니다.', enterBattle); }
@@ -506,7 +512,7 @@ function boot() {
   }
   state.meta = loadMeta();
   state.run = loadRun();
-  if (state.run && state.run.status !== 'battle' && state.run.status !== 'reward') {
+  if (state.run && !['battle', 'reward', 'merchant'].includes(state.run.status)) {
     // A finished run that was never credited (should not happen): credit and drop it.
     state.meta = endRun(state.meta, state.run);
     persistMeta();

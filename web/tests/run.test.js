@@ -261,14 +261,21 @@ test('choosing a slot reward equips it, replacing', () => {
   assertEq(chooseReward(r, 'potion').tools, ['potion']);
   assertEq(chooseReward(r, 'hourglass').abilities, ['hourglass']);
 });
-test('goldPerKill grows with zone, boss pays more, a zone buys 2-3 items', () => {
+test('goldPerKill grows with zone, boss pays more, a zone buys 3-5 commons', () => {
   for (let z = 0; z < 8; z++) {
     assert(B.goldPerKill(z, 5, true) > B.goldPerKill(z, 4, false), 'boss bonus');
     if (z) assert(B.goldPerKill(z, 1, false) > B.goldPerKill(z - 1, 1, false), 'zone growth');
     let zoneGold = B.goldPerKill(z, 5, true);
     for (let f = 1; f <= 4; f++) zoneGold += B.goldPerKill(z, f, false);
     const common = priceOf(getItem('iron_sword'), z);
-    assert(zoneGold >= 2 * common && zoneGold <= 4 * common, `zone ${z}: ${zoneGold} vs ${common}`);
+    assert(zoneGold >= 3 * common && zoneGold <= 5 * common, `zone ${z}: ${zoneGold} vs ${common}`);
+  }
+});
+test('arriving at the floor-3 merchant affords ~2 common items (zones 0, 3, 7)', () => {
+  for (const z of [0, 3, 7]) {
+    const arrival = B.goldPerKill(z, 1, false) + B.goldPerKill(z, 2, false) + B.goldPerKill(z, 3, false);
+    const common = priceOf(getItem('iron_sword'), z);
+    assert(arrival >= 2 * common && arrival < 2.5 * common, `zone ${z}: ${arrival} vs ${common}`);
   }
 });
 test('gold on kill, multiplicative with character and goldMul hooks', () => {
@@ -320,4 +327,21 @@ test('migrateRun: tool overflow sells for gold; missing fields default', () => {
   assertEq(m.gold, 2 * Math.floor(priceOf(getItem('potion'), 0) / 2));
   assertEq(m.equip, { weapon: null, armor: null, accessory: null });
   assertEq(m.abilities, []);
+});
+test('migrateRun sanitises new-format runs (caps, wrong kinds, duplicates)', () => {
+  const base = newRun('adventurer', 1, meta(), 1);
+  const bad = {
+    ...base,
+    equip: { weapon: 'leather_armor', armor: 'chain_armor', accessory: 'nope' },
+    tools: Array(9).fill('potion').concat(['iron_sword']),
+    abilities: ['hourglass', 'hourglass', 'iron_sword', 'nope', 'half_strike'],
+    powers: ['p1', 'p2', 'p3'],
+  };
+  const m = migrateRun(bad);
+  assertEq(m.equip, { weapon: null, armor: 'chain_armor', accessory: null });
+  assertEq(m.tools, Array(TOOL_CAP).fill('potion'));
+  assertEq(m.abilities, ['hourglass', 'half_strike']);
+  assert(m.powers.length <= 2, 'powers capped');
+  assertEq(migrateRun(m), m, 'idempotent');
+  assertEq(bad.tools.length, 10, 'input not mutated');
 });

@@ -2,12 +2,14 @@
 // Run inventory shape:
 //   gold: number, equip: {weapon, armor, accessory} (id|null), abilities: id[], tools: id[] (at most TOOL_CAP),
 //   powers: id[] (at most POWER_CAP), powerUses: {[id]: number}. Legacy runs with `items` go through migrateRun.
+// status 'merchant' (after floor B.merchantFloor's reward): merchant = {stock: id[], sold: id[], spinsLeft, lastSpin}
+//   (see shop.js / slots.js); otherwise merchant is absent or null.
 import { B } from './balance.js';
 import { CHARACTERS } from './characters.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
-import { getItem, rollRewards, priceOf, hookProduct } from './items.js';
+import { getItem, rollRewards, priceOf, hookProduct, hookSum, rollMerchantStock } from './items.js';
 import { META_UNLOCKS } from './meta.js';
 
 export const TOOL_CAP = 6;
@@ -53,19 +55,34 @@ export function addItem(run, id) {
 const sellValue = (item, zone) => Math.floor(priceOf(item, zone) / 2);
 
 // Bring any saved run to the current inventory shape (idempotent, never mutates the input).
+// Current-format fields are sanitised: equip slots keep only ids of that slot's kind, abilities/powers are
+// deduped and kind-checked (powers capped at POWER_CAP), tools kind-checked and capped at TOOL_CAP;
+// a merchant (or merchant status) gets a well-formed merchant object.
 // Legacy `items`: first item per slot equipped, other slot items sold for 50% of priceOf(item, run.zone),
 // tools kept up to TOOL_CAP (overflow sold the same way), abilities kept, unknown ids dropped.
 export function migrateRun(run) {
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const ofKind = (kind) => (id) => typeof id === 'string' && !!getItem(id) && getItem(id).kind === kind;
+  const list = (v, kind) => (Array.isArray(v) ? v.filter(ofKind(kind)) : []);
+  const eq = isObj(run.equip) ? run.equip : {};
   let r = {
     ...run,
     gold: Number.isFinite(run.gold) ? run.gold : 0,
-    equip: isObj(run.equip) ? { ...emptyEquip(), ...run.equip } : emptyEquip(),
-    abilities: Array.isArray(run.abilities) ? run.abilities.slice() : [],
-    tools: Array.isArray(run.tools) ? run.tools.slice() : [],
-    powers: Array.isArray(run.powers) ? run.powers.slice() : [],
+    equip: Object.fromEntries(SLOTS.map(s => [s, ofKind(s)(eq[s]) ? eq[s] : null])),
+    abilities: [...new Set(list(run.abilities, 'ability'))],
+    tools: list(run.tools, 'tool').slice(0, TOOL_CAP),
+    powers: [...new Set(list(run.powers, 'power'))].slice(0, POWER_CAP),
     powerUses: isObj(run.powerUses) ? { ...run.powerUses } : {},
   };
+  if (isObj(run.merchant) || run.status === 'merchant') {
+    const m = isObj(run.merchant) ? run.merchant : {};
+    const ids = (v) => (Array.isArray(v) ? v.filter(id => typeof id === 'string' && !!getItem(id)) : []);
+    r.merchant = {
+      stock: ids(m.stock), sold: ids(m.sold),
+      spinsLeft: Number.isInteger(m.spinsLeft) && m.spinsLeft > 0 ? m.spinsLeft : 0,
+      lastSpin: isObj(m.lastSpin) ? m.lastSpin : null,
+    };
+  }
   delete r.items;
   if (!Array.isArray(run.items)) return r;
   const zone = Number.isFinite(run.zone) ? run.zone : 0;
@@ -86,7 +103,7 @@ export function migrateRun(run) {
 }
 
 // Run fn with an rng restored from the run; returns fn's fields plus the advanced rngState.
-function withRng(run, fn) {
+export function withRng(run, fn) {
   const rng = rngFromState(run.rngState);
   const out = fn(rng);
   return { ...out, rngState: rng.state() };
@@ -182,9 +199,21 @@ export function chooseReward(run, itemId) {
     ...base, pendingRewards: null, battle: null,
     player: { ...run.player, hp, hintsLeft: ch.hintsPerFloor }, status: 'battle',
   };
+  if (run.floor === B.merchantFloor) return openMerchant(r);
   if (run.floor < B.floorsPerZone) return { ...r, floor: run.floor + 1 };
   if (run.zone >= 7) return { ...r, status: 'cleared' };
   return { ...r, zone: run.zone + 1, floor: 1 };
+}
+
+// Merchant visit after floor B.merchantFloor (floor stays until shop.leaveMerchant): stock rolled now and saved,
+// so a reload never re-rolls it; spins = B.merchantSpins + Σ extraSpins hooks.
+function openMerchant(run) {
+  const equipped = SLOTS.map(s => (run.equip || {})[s]).filter(Boolean);
+  const spinsLeft = B.merchantSpins + hookSum(ownedItems(run), 'extraSpins', { run });
+  return {
+    ...run, status: 'merchant',
+    ...withRng(run, (rng) => ({ merchant: { stock: rollMerchantStock(rng, equipped), sold: [], spinsLeft, lastSpin: null } })),
+  };
 }
 
 export function useToolInRun(run, itemId) {

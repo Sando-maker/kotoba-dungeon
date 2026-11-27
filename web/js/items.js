@@ -124,3 +124,29 @@ export function rollRewards(rng, { boss = false, toolsFull = false } = {}, owned
   while (picks.length < 3) take(classDraw(rest, rng));
   return rng.shuffle(picks);
 }
+
+// Merchant stock: 3 equipment (weapon/armor/accessory; two distinct kinds guaranteed, so never 3 of one kind)
+// then 2 distinct tools. With P=0.4 one equipment pick is rare, the others common; each tool is rare with P=0.2.
+// excludeIds (the currently equipped ids) are never stocked; abilities and powers never are either
+// (abilities stay a reward-screen thing, so the merchant is "the place to gear up").
+// Falls back to the other rarity, then to any equipment kind, if a pool runs dry.
+const STOCK_KINDS = ['weapon', 'armor', 'accessory'];
+export function rollMerchantStock(rng, excludeIds = []) {
+  const ex = new Set(excludeIds);
+  const chosen = [];
+  const free = (i) => !ex.has(i.id) && !chosen.includes(i.id);
+  const draw = (want, ofKind, wider) => {
+    const pool = [ofKind.filter(i => i.rarity === want), ofKind, wider].find(p => p.length);
+    if (pool) chosen.push(pool[rng.int(pool.length)].id);
+  };
+  const order = rng.shuffle(STOCK_KINDS);
+  const kinds = [order[0], order[1], STOCK_KINDS[rng.int(STOCK_KINDS.length)]];
+  const rareAt = rng.next() < 0.4 ? rng.int(3) : -1;
+  kinds.forEach((kind, n) => draw(n === rareAt ? 'rare' : 'common',
+    ITEMS.filter(i => i.kind === kind && free(i)), ITEMS.filter(i => STOCK_KINDS.includes(i.kind) && free(i))));
+  for (let n = 0; n < 2; n++) {
+    const tools = ITEMS.filter(i => i.kind === 'tool' && free(i));
+    draw(rng.next() < 0.2 ? 'rare' : 'common', tools, tools);
+  }
+  return chosen;
+}
