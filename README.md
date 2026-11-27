@@ -45,10 +45,15 @@ py -X utf8 -m tools.audit_data
   & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --virtual-time-budget=10000 --dump-dom http://localhost:8000/tests/test.html
   ```
 
-- 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
+- 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`, `merchant`, `slots`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
   - 스프라이트 갤러리: `?debug=sprites` (`&scale=1~8` 확대 배율, `&only=이름,이름` 일부만 표시).
   - 전투 효과 재생: `?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|revive|boss>` (`&freeze=<ms>` 시작 후 해당 시점에 멈춤, `&motion=reduce` 동작 줄이기 강제).
   - 결과 화면: `?debug=result` (`&status=cleared`면 클리어 화면, 기본은 사망 화면).
+  - 상인: `?debug=merchant` (`&char=rogue`면 할인 가격, `&gold=<n>` 보유 골드).
+  - 슬롯 머신: `?debug=slots` (`&spin=<그림,그림,그림>`으로 그 결과를 마지막 스핀으로 표시, 예: `&spin=guardian,guardian,guardian` 잭팟; 그림은 `cherry|bell|diamond|star|seven|guardian`).
+  - 권능: `?debug=battle&power=<id>[,<id>]` (가진 권능, 바로 사용 가능; `&use=<id>` 한 번 발동, `&hold=1&motion=reduce` 발동 연출을 멈춘 채로 표시).
+  - 보상의 전설 카드: `?debug=reward&legendary=<id>` (`&confirm=1` 장착 교체 확인 상태).
+  - 캐릭터 선택: `?debug=select` (`&char=<id>` 선택된 캐릭터).
 
 ## 라이선스
 
