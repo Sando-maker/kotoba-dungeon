@@ -85,18 +85,20 @@ function seedFor(pred) {
   }
   throw new Error('no seed found');
 }
-test('guardian jackpot: no power available -> gold bet x30', () => {
+test('guardian jackpot: a real power (payout 0); power cap reached -> gold bet x30', () => {
   const s = seedFor(ls => ls.reels.every(x => x === 'guardian'));
   const r = spin({ ...toMerchant(1, 100), rngState: s }, 0.5);
-  assertEq(r.merchant.lastSpin.power, null);
-  assertEq(r.merchant.lastSpin.payout, 50 * 30);
-  assertEq(r.gold, 100 - 50 + 1500);
-  // Power cap reached: always gold.
-  const full = spin({ ...toMerchant(1, 100), powers: ['x1', 'x2'], rngState: s }, 0.5);
-  assertEq(full.merchant.lastSpin.power, null); assertEq(full.gold, 1550); assertEq(full.powers, ['x1', 'x2']);
+  assert(r.merchant.lastSpin.power, 'power granted');
+  assertEq(r.merchant.lastSpin.payout, 0);
+  assertEq(r.gold, 100 - 50);
+  assertEq(r.powers, [r.merchant.lastSpin.power]);
+  // Power cap reached (real power ids): always gold.
+  const full = spin({ ...toMerchant(1, 100), powers: ['still_world', 'fixed_fate'], rngState: s }, 0.5);
+  assertEq(full.merchant.lastSpin.power, null); assertEq(full.merchant.lastSpin.payout, 50 * 30);
+  assertEq(full.gold, 1550); assertEq(full.powers, ['still_world', 'fixed_fate']);
 });
 test('pickPowerId: null without power items, else a non-owned power', () => {
-  assertEq(pickPowerId(makeRng(1), []), null);
+  assertEq(pickPowerId(makeRng(1), [], []), null);
   const pool = [{ id: 'a', kind: 'power' }, { id: 'b', kind: 'power' }, { id: 'c', kind: 'tool' }];
   for (let s = 1; s < 30; s++) assertEq(pickPowerId(makeRng(s), ['a'], pool), 'b');
   assertEq(pickPowerId(makeRng(1), ['a', 'b'], pool), null);

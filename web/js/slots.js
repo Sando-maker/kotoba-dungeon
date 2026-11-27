@@ -1,7 +1,7 @@
 // Merchant slot machine. Pure and deterministic with the run rng; the result is written into the run
 // (merchant.lastSpin, gold, spinsLeft) so callers save it BEFORE animating — a reload can never re-roll.
-import { ITEMS } from './items.js';
-import { addItem, withRng, POWER_CAP } from './run.js';
+import { ITEMS, hookProduct } from './items.js';
+import { addItem, withRng, POWER_CAP, ownedItems } from './run.js';
 
 export const SYMBOLS = ['cherry', 'bell', 'diamond', 'star', 'seven', 'guardian'];
 // Each of the 3 reels draws independently with these weights (total 26).
@@ -27,16 +27,18 @@ export function spinReels(rng) {
 }
 
 // -> {kind: 'jackpot' | 'triple' | 'pair' | 'none', mul}; the jackpot counts as JACKPOT_MUL.
-export function evaluate(reels) {
+// pairMul (Π slotPairMul hooks, e.g. golden_guardian ×1.5) scales pair payouts only.
+export function evaluate(reels, pairMul = 1) {
   const [a, b, c] = reels;
   if (a === b && b === c) return a === 'guardian' ? { kind: 'jackpot', mul: JACKPOT_MUL } : { kind: 'triple', mul: PAYOUTS.triple[a] };
   const pair = a === b || a === c ? a : (b === c ? b : null);
-  if (pair && pair !== 'guardian') return { kind: 'pair', mul: PAYOUTS.pair[pair] };
+  if (pair && pair !== 'guardian') return { kind: 'pair', mul: PAYOUTS.pair[pair] * pairMul };
   return { kind: 'none', mul: 0 };
 }
 
 // Exact return-to-player from the tables (jackpot valued at JACKPOT_MUL):
 // Σ_s≠guardian [3p²(1−p)·pair_s + p³·triple_s] + p_guardian³·JACKPOT_MUL. Currently ≈ 0.8864.
+// This is the base table only: slotPairMul hooks (golden_guardian) raise a holder's RTP above it by design.
 export function expectedRtp() {
   return SYMBOLS.reduce((sum, s) => {
     const p = REELS[s] / TOTAL;
@@ -69,7 +71,7 @@ export function spin(run, fraction) {
   const bet = betFor(run.gold, fraction);
   const out = withRng(run, (rng) => {
     const reels = spinReels(rng);
-    const { kind, mul } = evaluate(reels);
+    const { kind, mul } = evaluate(reels, hookProduct(ownedItems(run), 'slotPairMul', { run }));
     const owned = run.powers || [];
     const power = kind === 'jackpot' && owned.length < POWER_CAP ? pickPowerId(rng, owned) : null;
     return { reels, power, payout: power ? 0 : Math.floor(bet * mul) };

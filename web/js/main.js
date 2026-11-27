@@ -204,7 +204,7 @@ function onAnswer(idx) {
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
   const r = answer(run0.battle, idx, {
     item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
-    ownedItems: ownedItems(run0),
+    ownedItems: ownedItems(run0), powerUses: run0.powerUses,
   });
   const run = onAnswered(run0, r, item);
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);

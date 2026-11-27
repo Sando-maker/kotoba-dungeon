@@ -9,11 +9,13 @@ import { CHARACTERS } from './characters.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
-import { getItem, rollRewards, priceOf, hookProduct, hookSum, rollMerchantStock } from './items.js';
+import { getItem, rollRewards, priceOf, hookProduct, hookSum, rollMerchantStock, removeWrongChoices } from './items.js';
 import { META_UNLOCKS } from './meta.js';
+import { POWER_CAP, getPower, powerUsesLeft, resetBattleUses } from './powers.js';
+
+export { POWER_CAP };
 
 export const TOOL_CAP = 6;
-export const POWER_CAP = 2;
 export const SLOTS = ['weapon', 'armor', 'accessory'];
 const emptyEquip = () => ({ weapon: null, armor: null, accessory: null });
 
@@ -56,7 +58,7 @@ const sellValue = (item, zone) => Math.floor(priceOf(item, zone) / 2);
 
 // Bring any saved run to the current inventory shape (idempotent, never mutates the input).
 // Current-format fields are sanitised: equip slots keep only ids of that slot's kind, abilities/powers are
-// deduped and kind-checked (powers capped at POWER_CAP), tools kind-checked and capped at TOOL_CAP;
+// deduped and kind-checked (powers capped at POWER_CAP; powerUses keep known power ids with integer counts > 0), tools kind-checked and capped at TOOL_CAP;
 // a merchant (or merchant status) gets a well-formed merchant object.
 // Legacy `items`: first item per slot equipped, other slot items sold for 50% of priceOf(item, run.zone),
 // tools kept up to TOOL_CAP (overflow sold the same way), abilities kept, unknown ids dropped.
@@ -72,7 +74,9 @@ export function migrateRun(run) {
     abilities: [...new Set(list(run.abilities, 'ability'))],
     tools: list(run.tools, 'tool').slice(0, TOOL_CAP),
     powers: [...new Set(list(run.powers, 'power'))].slice(0, POWER_CAP),
-    powerUses: isObj(run.powerUses) ? { ...run.powerUses } : {},
+    powerUses: isObj(run.powerUses)
+      ? Object.fromEntries(Object.entries(run.powerUses).filter(([id, n]) => !!getPower(id) && Number.isInteger(n) && n > 0))
+      : {},
   };
   if (isObj(run.merchant) || run.status === 'merchant') {
     const m = isObj(run.merchant) ? run.merchant : {};
@@ -133,9 +137,10 @@ export function killGold(run) {
   return Math.round(B.goldPerKill(run.zone, run.floor, boss) * mul);
 }
 
+// A new battle: battle-scoped power uses (powers.js usesPer 'battle') are reset; run-scoped ones persist.
 export function startFloor(run) {
   return {
-    ...run, status: 'battle',
+    ...run, status: 'battle', powerUses: resetBattleUses(run.powerUses),
     ...withRng(run, (rng) => ({ battle: startBattle(run.player, makeEnemy(run.zone, run.floor, rng)) })),
   };
 }
@@ -159,8 +164,10 @@ export function gainExp(run, n) {
   };
 }
 
+// result.powersUsed (limited passives spent by combat.answer) are added to run.powerUses.
 export function onAnswered(run, { battle, result }, item) {
   let r = { ...run, battle, player: battle.player };
+  if (result.powersUsed && result.powersUsed.length) r = { ...r, powerUses: spendPowers(r.powerUses, result.powersUsed) };
   if (result.correct) {
     r = gainExp(r, B.expPerCorrect(r.zone) * result.expMul);
   } else if (item && !r.wrongThisRun.includes(item.id)) {
@@ -214,6 +221,40 @@ function openMerchant(run) {
     ...run, status: 'merchant',
     ...withRng(run, (rng) => ({ merchant: { stock: rollMerchantStock(rng, equipped), sold: [], spinsLeft, lastSpin: null } })),
   };
+}
+
+const spendPowers = (uses, ids) => ids.reduce((u, id) => ({ ...u, [id]: (Number.isInteger(u[id]) ? u[id] : 0) + 1 }), { ...(uses || {}) });
+
+// Use an owned active power (powers.js). Allowed only in a live battle (status 'battle', enemy alive) with a question
+// on screen (fixed_fate needs no question) and uses left; otherwise the same run is returned (identity).
+// Effects: still_world -> powerFx {stillWorld, noTimer}; erased_seconds -> powerFx {erased}; clear_sight -> 2 wrong
+// choices removed now + powerFx {noTimer}; fixed_fate -> normal enemy killed (normal kill flow: gold, afterBattle
+// rewards) or boss hp −round(50% maxHp) (killed the same way if that empties it).
+// run.lastPower = {id, damage, killed} describes the activation for the UI (damage/killed only matter for fixed_fate).
+export function activatePower(run, id) {
+  const p = getPower(id);
+  const b = run.battle;
+  if (!p || !p.active || !(run.powers || []).includes(id) || powerUsesLeft(id, run.powerUses) <= 0) return run;
+  if (run.status !== 'battle' || !b || !(b.enemy && b.enemy.hp > 0)) return run;
+  if (id !== 'fixed_fate' && !b.question) return run;
+  const spent = { ...run, powerUses: spendPowers(run.powerUses, [id]), lastPower: { id, damage: 0, killed: false } };
+  const fx = { ...(b.powerFx || {}) };
+  if (id === 'still_world') return { ...spent, battle: { ...b, powerFx: { ...fx, stillWorld: true, noTimer: true } } };
+  if (id === 'erased_seconds') return { ...spent, battle: { ...b, powerFx: { ...fx, erased: true } } };
+  if (id === 'clear_sight') {
+    const out = withRng(spent, (rng) => ({ battle: removeWrongChoices(b, 2, rng) }));
+    return { ...spent, ...out, battle: { ...out.battle, powerFx: { ...fx, noTimer: true } } };
+  }
+  if (id === 'fixed_fate') {
+    const e = b.enemy;
+    const damage = e.boss ? Math.min(e.hp, Math.round(e.maxHp * 0.5)) : e.hp;
+    const enemy = { ...e, hp: e.hp - damage };
+    const killed = enemy.hp <= 0;
+    const log = [...(b.log || []), `운명 고정: ${e.name}에게 ${damage} 데미지`, ...(killed ? [`${e.name} 처치!`] : [])];
+    const r = { ...spent, battle: { ...b, enemy, log }, lastPower: { id, damage, killed } };
+    return killed ? afterBattle({ ...r, gold: (r.gold || 0) + killGold(r) }, true) : r;
+  }
+  return run;
 }
 
 export function useToolInRun(run, itemId) {

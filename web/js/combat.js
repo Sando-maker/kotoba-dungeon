@@ -1,6 +1,7 @@
 // Pure combat: every function returns new objects and never mutates its input.
 import { B } from './balance.js';
 import { getItem, removeWrongChoices, hookSum, hookProduct } from './items.js';
+import { powerUsesLeft } from './powers.js';
 
 // name/emoji pools by zone tier (tier = min(2, floor(zone/2))).
 export const MONSTERS = [
@@ -22,9 +23,15 @@ export function makeEnemy(zone, floor, rng) {
   return { name, emoji, hp, maxHp: hp, atk: B.enemyAtk(zone, floor), boss };
 }
 
+// Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),
+// bombs (fuse_spirit, 0..MAX_BOMBS). Battles saved before powers lack them; answer() defaults them.
 export function startBattle(player, enemy) {
-  return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [] };
+  return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0 };
 }
+export const MAX_BOMBS = 3;
+export const BOMB_ATK_MUL = 3;
+export const FIST_EVERY = 5;
+export const FIST_MUL = 0.3;
 
 export function setQuestion(battle, itemId, { choices, answerIndex }) {
   return { ...battle, question: { itemId, choices: choices.slice(), answerIndex } };
@@ -38,57 +45,117 @@ export const comboCapOf = (character, ownedItems = []) => character.comboCap + h
 export const damageTaken = (atk, ownedItems, hookCtx) =>
   Math.max(0, Math.round((atk - hookSum(ownedItems, 'damageTakenFlat', hookCtx)) * hookProduct(ownedItems, 'damageTakenMul', hookCtx)));
 
+// ctx: {item, isWrongNote, character, ownedItems, powerUses} (powerUses = run.powerUses, for limited passives).
+// Order on a hit: the player's attack first (enemy dies first), then the enemy attack on a wrong answer; a lethal
+// hit is absorbed by undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else death.
+// result.powersUsed lists limited powers spent here (run.onAnswered adds them to run.powerUses).
+// battle.powerFx is always cleared: activation effects last exactly one answer (incl. timeouts).
 export function answer(battle, choiceIndex, ctx) {
-  const { item, isWrongNote = false, character, ownedItems = [] } = ctx;
+  const { item, isWrongNote = false, character, ownedItems = [], powerUses = {} } = ctx;
   const q = battle.question;
   const correct = !!q && choiceIndex !== null && choiceIndex === q.answerIndex;
   const hookCtx = { item, combo: battle.combo, player: battle.player, isWrongNote, timeout: choiceIndex === null, enemy: battle.enemy };
   const hooks = hooksOf(ownedItems);
+  const owned = new Set(ownedItems.filter(i => i && i.kind === 'power').map(i => i.id));
+  const ready = (id) => owned.has(id) && powerUsesLeft(id, powerUses) > 0;
+  const fx = battle.powerFx || {};
   let player = { ...battle.player };
   let enemy = { ...battle.enemy };
+  let bombs = Number.isInteger(battle.bombs) ? battle.bombs : 0;
   const log = battle.log.slice();
-  const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1 };
+  const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
+    hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [] };
   let combo;
-
-  if (correct) {
-    const comboMul = Math.min(1 + battle.combo * character.comboBonus, comboCapOf(character, ownedItems));
-    const mul = hooks.reduce((m, h) => m * (h.damageMul ? h.damageMul(hookCtx) : 1), 1);
-    const noteMul = isWrongNote ? character.wrongNoteBonus : 1;
+  const strike = (dmg) => { const d = Math.max(0, dmg); enemy.hp = Math.max(0, enemy.hp - d); result.damageDealt += d; return d; };
+  // One attack at combo `c`: atk x comboMul x Π damageMul x wrong-note bonus; instakill hooks only on correct answers.
+  const hitAt = (c, noteMul, allowInstakill) => {
+    const hc = { ...hookCtx, combo: c };
+    const comboMul = Math.min(1 + c * character.comboBonus, comboCapOf(character, ownedItems));
+    const mul = hooks.reduce((m, h) => m * (h.damageMul ? h.damageMul(hc) : 1), 1);
     let dmg = Math.round(player.atk * comboMul * mul * noteMul);
-    if (hooks.some(h => h.instakill && h.instakill(hookCtx))) dmg = Math.max(dmg, enemy.hp);
-    enemy.hp = Math.max(0, enemy.hp - dmg);
-    result.damageDealt = dmg;
-    result.expMul = noteMul;
-    combo = battle.combo + 1;
-    log.push(`정답! ${enemy.name}에게 ${dmg} 데미지 (콤보 ${combo})`);
+    if (allowInstakill && hooks.some(h => h.instakill && h.instakill(hc))) dmg = Math.max(dmg, enemy.hp);
+    return dmg;
+  };
+
+  if (correct || fx.erased) {
+    // erased_seconds lands the attack on a wrong answer too (no wrong-note bonus, no instakill, combo kept).
+    const noteMul = correct && isWrongNote ? character.wrongNoteBonus : 1;
+    const first = strike(hitAt(battle.combo, noteMul, correct));
+    result.hits.push(first);
+    combo = correct ? battle.combo + 1 : battle.combo;
+    if (correct) {
+      result.expMul = noteMul;
+      log.push(`정답! ${enemy.name}에게 ${first} 데미지 (콤보 ${combo})`);
+    } else {
+      log.push(choiceIndex === null ? '시간 초과!' : '오답!');
+      log.push(`삭제된 5초: ${enemy.name}에게 ${first} 데미지`);
+    }
+    if (correct && fx.stillWorld && enemy.hp > 0) {
+      // still_world: one more full turn — an independent hit at the next combo step.
+      const second = strike(hitAt(combo, noteMul, true));
+      result.hits.push(second);
+      combo += 1;
+      log.push(`정지된 세계: ${enemy.name}에게 ${second} 추가 데미지 (콤보 ${combo})`);
+    }
+    if (correct && owned.has('thousand_fists')) {
+      const n = Math.floor(combo / FIST_EVERY);
+      const each = Math.round(first * FIST_MUL);
+      for (let i = 0; i < n && enemy.hp > 0; i++) { strike(each); result.extraHits += 1; }
+      if (result.extraHits) log.push(`천 개의 주먹: ${result.extraHits}회 추가 타격 (각 ${each})`);
+    }
+    if (correct && bombs > 0) {
+      if (owned.has('fuse_spirit') && enemy.hp > 0) {
+        result.bombDamage = strike(player.atk * BOMB_ATK_MUL * bombs);
+        log.push(`폭탄 ${bombs}개 폭발! ${enemy.name}에게 ${result.bombDamage} 데미지`);
+      }
+      bombs = 0;
+    }
   } else {
     combo = 0;
-    const extra = hooks.reduce((s, h) => s + (((h.onWrong && h.onWrong(hookCtx)) || {}).damage || 0), 0);
-    if (extra > 0) {
-      enemy.hp = Math.max(0, enemy.hp - extra);
-      result.damageDealt = extra;
-    }
     log.push(choiceIndex === null ? '시간 초과!' : '오답!');
-    if (extra > 0) log.push(`${enemy.name}에게 ${extra} 반격 데미지`);
-    if (enemy.hp > 0) {
+  }
+
+  if (!correct) {
+    if (owned.has('fuse_spirit')) bombs = Math.min(MAX_BOMBS, bombs + 1);
+    const extra = hooks.reduce((s, h) => s + (((h.onWrong && h.onWrong(hookCtx)) || {}).damage || 0), 0);
+    if (extra > 0 && enemy.hp > 0) {
+      const d = strike(extra);
+      log.push(`${enemy.name}에게 ${d} 반격 데미지`);
+    }
+    if (enemy.hp > 0 && fx.erased) {
+      result.evaded = true;
+      log.push(`${enemy.name}의 공격을 피했다`);
+    } else if (enemy.hp > 0) {
       const taken = damageTaken(enemy.atk, ownedItems, hookCtx);
       result.damageTaken = taken;
       player.hp -= taken;
       log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
-      if (player.hp <= 0) {
-        if (player.revivesLeft > 0) {
+      if (player.hp < 1) {
+        if (ready('undying_oath')) {
+          player.hp = 1;
+          result.endured = true;
+          result.powersUsed.push('undying_oath');
+          log.push('불사의 맹세: 체력 1로 버텼다!');
+        } else if (player.revivesLeft > 0) {
           player.revivesLeft -= 1;
           player.hp = Math.ceil(player.maxHp * 0.5);
           result.revived = true;
           log.push('부활했다!');
+        } else if (ready('rewind_hand')) {
+          const start = Number.isFinite(battle.startHp) ? battle.startHp : player.maxHp;
+          player.hp = Math.max(1, Math.min(player.maxHp, start));
+          result.rewound = true;
+          result.powersUsed.push('rewind_hand');
+          log.push('되감는 시계바늘: 전투 시작 때로 되돌아갔다!');
         } else {
           player.hp = 0;
           result.died = true;
           log.push('쓰러졌다...');
         }
       }
-      // Reflect after the hit (and any revive); a fallen player reflects nothing.
-      const back = result.died ? 0 : Math.floor(taken * hookSum(ownedItems, 'reflect', hookCtx));
+      // Reflect after the hit (and any rescue); a fallen player reflects nothing. Total fraction capped at 1.
+      const frac = Math.min(1, hookSum(ownedItems, 'reflect', hookCtx));
+      const back = result.died ? 0 : Math.floor(taken * frac + 1e-9);
       if (back > 0) {
         enemy.hp = Math.max(0, enemy.hp - back);
         result.reflected = back;
@@ -98,7 +165,7 @@ export function answer(battle, choiceIndex, ctx) {
     }
   }
   if (enemy.hp <= 0) { result.killed = true; log.push(`${enemy.name} 처치!`); }
-  return { battle: { player, enemy, combo, question: null, log }, result };
+  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs }, result };
 }
 
 export function useTool(battle, itemId, rng) {

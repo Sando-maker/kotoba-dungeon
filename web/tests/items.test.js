@@ -24,7 +24,7 @@ test('items catalog valid', () => {
   }
   for (const i of ITEMS) {
     assert(/^[a-z][a-z0-9_]*$/.test(i.id), i.id);
-    assert(['common', 'rare'].includes(i.rarity), i.id);
+    assert(i.kind === 'power' ? i.rarity === 'legendary' : ['common', 'rare'].includes(i.rarity), i.id);
     assert(i.name && i.desc, i.id);
     if (i.kind === 'tool') assert(typeof i.use === 'function', i.id + ' use');
   }
@@ -38,7 +38,7 @@ test('rollRewards 3 distinct, boss has rare', () => {
     const rw = rollRewards(r, { boss });
     assertEq(rw.length, 3);
     assertEq(new Set(rw.map(x => x.id)).size, 3);
-    if (boss) assert(rw.some(x => x.rarity === 'rare'), 'boss rare');
+    if (boss) assert(rw.some(x => x.rarity === 'rare' || x.rarity === 'legendary'), 'boss rare');
   }
 });
 test('rollRewards skips owned non-tools', () => {

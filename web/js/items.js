@@ -3,8 +3,12 @@
 // Combat hooks: damageMul, instakill (-> boolean, on a correct answer), onWrong (-> {damage}), timeMul,
 //   damageTakenFlat (summed), damageTakenMul (multiplied), reflect (summed fraction of damage taken dealt back),
 //   comboCapAdd (summed onto the character's combo cap).
-// Run hooks: goldMul (multiplied), extraSpins (summed, slot machine), floorHealMul (multiplied onto B.floorHealPct).
+// Run hooks: goldMul (multiplied), extraSpins (summed, slot machine), floorHealMul (multiplied onto B.floorHealPct),
+//   slotPairMul (multiplied onto slot pair payouts).
+// Powers (kind 'power', rarity 'legendary') are defined in powers.js and registered here.
 // Tools' use(battle, rng) returns a new battle; the caller removes the used tool.
+
+import { POWERS, POWER_CAP } from './powers.js';
 
 // Null out `count` wrong choices of the current question (no-op without a question).
 export function removeWrongChoices(battle, count, rng) {
@@ -74,6 +78,9 @@ export const ITEMS = [
   { id: 'mithril_armor', kind: 'armor', rarity: 'rare', name: '미스릴 갑옷', desc: '받는 피해 −20%.', hooks: { damageTakenMul: () => 0.8 } },
   { id: 'dragon_scale', kind: 'armor', rarity: 'rare', name: '용비늘 갑옷', desc: '받는 피해 −30%.', hooks: { damageTakenMul: () => 0.7 } },
 
+  // ---- powers (see powers.js) ----
+  ...POWERS,
+
   // ---- accessories (one slot) ----
   { id: 'lucky_coin', kind: 'accessory', rarity: 'common', name: '행운의 동전', desc: '얻는 골드 +25%.', hooks: { goldMul: () => 1.25 } },
   { id: 'gambler_dice', kind: 'accessory', rarity: 'common', name: '도박사의 주사위', desc: '상인의 슬롯 기계를 1번 더 돌릴 수 있다.', hooks: { extraSpins: () => 1 } },
@@ -108,7 +115,11 @@ function classDraw(pool, rng) {
   return cls[rng.int(cls.length)];
 }
 // 3 distinct items; boss guarantees >=1 rare. ownedIds: non-tool items already owned are not offered.
-// toolsFull: the tool bag is at its cap, so no tool card is offered. Powers are never rolled here.
+// toolsFull: the tool bag is at its cap, so no tool card is offered.
+// Legendary swap: while fewer than POWER_CAP powers are owned (counted from ownedIds), each card independently
+// becomes a random unowned, not-yet-offered power with P = POWER_CARD_P (boss POWER_CARD_P_BOSS).
+export const POWER_CARD_P = 0.025;
+export const POWER_CARD_P_BOSS = 0.05;
 export function rollRewards(rng, { boss = false, toolsFull = false } = {}, ownedIds = []) {
   const owned = new Set(ownedIds);
   const base = ITEMS.filter(i => i.kind !== 'power' && !(toolsFull && i.kind === 'tool'));
@@ -122,7 +133,16 @@ export function rollRewards(rng, { boss = false, toolsFull = false } = {}, owned
     take((rares.length ? rares : rest)[rng.int((rares.length ? rares : rest).length)]);
   }
   while (picks.length < 3) take(classDraw(rest, rng));
-  return rng.shuffle(picks);
+  const cards = rng.shuffle(picks);
+  const powersOwned = ownedIds.filter(id => { const it = BY_ID.get(id); return it && it.kind === 'power'; }).length;
+  if (powersOwned >= POWER_CAP) return cards;
+  const p = boss ? POWER_CARD_P_BOSS : POWER_CARD_P;
+  for (let n = 0; n < cards.length; n++) {
+    if (!(rng.next() < p)) continue;
+    const free = POWERS.filter(pw => !owned.has(pw.id) && !cards.includes(pw));
+    if (free.length) cards[n] = free[rng.int(free.length)];
+  }
+  return cards;
 }
 
 // Merchant stock: 3 equipment (weapon/armor/accessory; two distinct kinds guaranteed, so never 3 of one kind)
