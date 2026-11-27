@@ -2,7 +2,7 @@
 // ("stage") and remove them on a timer; they never touch game state or block input.
 // Every play* returns its total duration in ms. cancelAll() undoes everything at once.
 // Stage contract: [data-fx="player"] and [data-fx="enemy"] are the fighters' sprite holders.
-import { SPRITES, spriteURL } from './sprites/index.js';
+import { SPRITES, spriteURL, spriteEl, spriteKeyForPower } from './sprites/index.js';
 import { PALETTE, PALETTE_KEYS } from './sprites/palette.js';
 import { h } from './uikit.js';
 
@@ -221,4 +221,72 @@ export function playRevive(stage) {
   }
   pulse(stage, p, 'fx-holy', 200, { delay: 780 });
   return DUR.revive;
+}
+
+// ---- powers ----
+// A guardian spirit rises behind the hero (inside the player holder, under the sprite) and fades.
+function spirit(stage, p, id, ms, still) {
+  const key = spriteKeyForPower(id);
+  if (!key || !p) return;
+  spawn(stage, p, h('div', { class: `fx-spirit${still ? ' fx-still' : ''}`, 'aria-hidden': 'true', style: { '--spirit-ms': `${ms}ms` } },
+    spriteEl(key, { scale: 3 })), ms);
+}
+
+// Active power activation: spirit + name + a short effect per power. Fits inside the kill window (1.1 s).
+export const POWER_DUR = 1000;
+export function playPower(stage, id, { name = '', damage = 0, killed = false } = {}) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player'), e = role(stage, 'enemy');
+  spirit(stage, p, id, POWER_DUR, still);
+  if (name) spawn(stage, p, node('fx-text fx-power-name', name, still), POWER_DUR);
+  if (id === 'fixed_fate') damageNumber(stage, e, damage, 'is-fate', 800, still ? 0 : 200, still);
+  if (still) {
+    pulse(stage, p, 'fx-glow', 150);
+    if (id === 'fixed_fate') pulse(stage, e, 'fx-flash', 150);
+    return POWER_DUR;
+  }
+  pulse(stage, p, 'fx-glow', 450);
+  if (id === 'still_world') spawn(stage, stage, node('fx-freeze'), POWER_DUR);
+  else if (id === 'clear_sight') spawn(stage, stage, node('fx-sight'), 800);
+  else if (id === 'erased_seconds') pulse(stage, p, 'fx-blink', 600, { delay: 150 });
+  else if (id === 'fixed_fate') {
+    spawn(stage, e, node('fx-slash fx-fate'), 360, 200);
+    pulse(stage, e, 'fx-flash', 160, { delay: 260 });
+    if (killed) scatter(stage, e, 300);
+    else pulse(stage, stage, 'shake', 300, { delay: 260 });
+  }
+  return POWER_DUR;
+}
+
+// Extra outcomes of an answer as short floating labels (dodge, barrier, rescues, extra hits, bombs, reflect),
+// stacked so they never overlap; a passive power that triggered also shows its spirit. Ends by 820 ms, so it
+// fits the 0.8 s correct-answer window (and is cut by the next render otherwise, like every effect).
+export const EXTRA_DUR = 820;
+export function answerExtras(res) {
+  const out = [];
+  if (res.evaded || res.dodged) out.push(['player', '회피!', 'is-guard', res.evaded ? 'erased_seconds' : null]);
+  if (res.barrier) out.push(['player', '방벽!', 'is-guard', null]);
+  if (res.endured) out.push(['player', '버텼다!', 'is-guard', 'undying_oath']);
+  if (res.rewound) out.push(['player', '되감기!', 'is-guard', 'rewind_hand']);
+  if (res.correct && res.hits && res.hits.length > 1) out.push(['enemy', `${res.hits.length}연격!`, 'is-hit', 'still_world']);
+  if (res.extraHits) out.push(['enemy', `+${res.extraHits}연타!`, 'is-hit', 'thousand_fists']);
+  if (res.bombDamage) out.push(['enemy', `💣 -${res.bombDamage}`, 'is-hit', 'fuse_spirit']);
+  if (res.reflected) out.push(['enemy', `반사 -${res.reflected}`, 'is-hit', 'mirror_knight']);
+  return out;
+}
+export function playAnswerExtras(stage, res, { powers = [] } = {}) {
+  const list = answerExtras(res);
+  if (!list.length) return 0;
+  const still = prefersReducedMotion();
+  const n = { player: 0, enemy: 0 };
+  let spirited = false;
+  list.forEach(([who, text, cls, spiritId], i) => {
+    const body = role(stage, who);
+    const el = node(`fx-float ${cls}`, text, still);
+    el.style.setProperty('--row', String(n[who]++));
+    const delay = still ? 0 : Math.min(300, i * 100);
+    spawn(stage, body, el, EXTRA_DUR - delay, delay);
+    if (!spirited && spiritId && powers.includes(spiritId)) { spirited = true; spirit(stage, role(stage, 'player'), spiritId, EXTRA_DUR, still); }
+  });
+  return EXTRA_DUR;
 }

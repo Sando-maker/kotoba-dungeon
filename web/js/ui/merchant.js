@@ -1,0 +1,83 @@
+// Merchant (run.status 'merchant'): 5 stock cards, the slot machine, then the next floor.
+import { B } from '../balance.js';
+import { getItem, priceOf } from '../items.js';
+import { canBuy, merchantPrice } from '../shop.js';
+import { SLOTS, TOOL_CAP } from '../run.js';
+import { h, KIND_ICON, KIND_NAME } from '../uikit.js';
+
+const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
+const REASON = {
+  sold: '판매 완료',
+  gold: '골드가 모자라요',
+  tools: `도구 가방이 가득 찼어요 (${TOOL_CAP}/${TOOL_CAP})`,
+};
+
+export function render(root, state, actions) {
+  const run = state.run;
+  const m = run.merchant || { stock: [], sold: [], spinsLeft: 0 };
+  const gold = run.gold || 0;
+  const eq = run.equip || {};
+  const confirmId = state.confirmPick && state.confirmPick.screen === 'merchant' ? state.confirmPick.id : null;
+  const discount = m.stock.some(id => getItem(id) && merchantPrice(run, id) < priceOf(getItem(id), run.zone));
+
+  const cards = m.stock.map(getItem).filter(Boolean).map((it, i) => {
+    const why = canBuy(run, it.id);
+    const sold = why === 'sold';
+    const price = merchantPrice(run, it.id);
+    const base = priceOf(it, run.zone);
+    const old = SLOTS.includes(it.kind) && eq[it.kind] ? getItem(eq[it.kind]) : null;
+    const confirming = confirmId === it.id;
+    return h('article', { class: `shop-card k-${it.kind} ${it.rarity === 'rare' ? 'is-rare' : ''} ${sold ? 'is-sold' : ''} ${confirming ? 'is-confirm' : ''}` },
+      h('div', { class: 'sc-top' },
+        h('span', { class: 'sc-icon', 'aria-hidden': 'true' }, KIND_ICON[it.kind]),
+        h('span', { class: 'sc-kind' }, KIND_NAME[it.kind]),
+        it.rarity === 'rare' ? h('span', { class: 'tag tag-gold' }, '희귀') : null),
+      h('h3', { class: 'sc-name' }, it.name),
+      h('p', { class: 'sc-desc' }, it.desc),
+      old && !sold ? h('p', { class: 'rc-swap' }, `장착 교체: 현재 ${old.name} → 새 ${it.name}`) : null,
+      confirming ? h('p', { class: 'rc-confirm', role: 'status' }, old ? `${old.name} 대신 장착할까요? 한 번 더 누르면 교체합니다.` : '한 번 더 누르면 구입합니다.') : null,
+      h('div', { class: 'sc-foot' },
+        sold ? h('span', { class: 'sc-sold' }, '✔ 판매 완료')
+          : h('button', {
+            class: `btn ${confirming ? 'btn-primary' : ''} sc-buy`, disabled: why !== null,
+            onclick: () => actions.shopBuy(it.id), 'aria-label': `${it.name} ${price}골드에 ${confirming ? '교체하고 ' : ''}구입`,
+          },
+          h('kbd', {}, String(i + 1)),
+          h('span', { class: 'sc-price' }, '💰 ', price < base ? h('s', { class: 'sc-base' }, String(base)) : null, ` ${price}`),
+          h('span', {}, confirming ? '교체하고 구입' : '구입')),
+        confirming ? h('button', { class: 'btn btn-ghost sc-cancel', onclick: actions.cancelPick }, '취소') : null),
+      why && !sold && REASON[why] ? h('p', { class: 'rc-block' }, REASON[why]) : null);
+  });
+
+  const toast = state.shopToast;
+  state.shopToast = null; // one-shot
+  const equipLine = SLOTS.map(s => `${KIND_ICON[s]} ${eq[s] && getItem(eq[s]) ? getItem(eq[s]).name : `${SLOT_NAME[s]} 없음`}`).join(' · ');
+
+  root.append(h('div', { class: 'screen merchant-screen' },
+    h('header', { class: 'merchant-head' },
+      h('div', { class: 'merchant-face', 'aria-hidden': 'true' }, '🧳'),
+      h('div', { class: 'merchant-say' },
+        h('h2', {}, '떠돌이 상인'),
+        h('p', { class: 'note' }, discount ? '"눈치가 빠른 손님이군. 특별히 깎아 주지."' : '"던전 한복판에서 장사하는 건 나뿐일걸. 천천히 골라 봐."'))),
+    h('div', { class: 'gold-banner' },
+      h('span', {}, '보유 골드'),
+      h('strong', { 'aria-live': 'polite' }, `💰 ${gold}`)),
+    toast ? h('p', { class: 'shop-toast', role: 'status' }, toast) : null,
+    h('section', { 'aria-label': '상품' }, h('div', { class: 'shop-grid' }, cards)),
+    h('p', { class: 'note merchant-equip' }, `현재 장비: ${equipLine} · ${KIND_ICON.tool} 도구 ${(run.tools || []).length}/${TOOL_CAP}`),
+    h('div', { class: 'row row-2 sticky-cta merchant-cta' },
+      h('button', { class: 'btn btn-big btn-slots', onclick: actions.openSlots },
+        h('span', { class: 'btn-main' }, '🎰 슬롯 머신'),
+        h('span', { class: 'btn-sub' }, `남은 ${m.spinsLeft}회 `, h('kbd', {}, 'S'))),
+      h('button', { class: 'btn btn-primary btn-big', onclick: actions.leaveShop },
+        h('span', { class: 'btn-main' }, '다음 층으로 →'),
+        h('span', { class: 'btn-sub' }, `${B.merchantFloor + 1}층`)))));
+
+  actions.setKeys((e) => {
+    const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+    if (n) { const id = m.stock[Number(n[1]) - 1]; if (id && canBuy(run, id) === null) actions.shopBuy(id); return true; }
+    if (e.code === 'KeyS') { actions.openSlots(); return true; }
+    if (e.key === 'Escape' && confirmId) { actions.cancelPick(); return true; }
+    return false;
+  });
+}

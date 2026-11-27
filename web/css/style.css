@@ -641,3 +641,205 @@ h2, h3 { margin: 0; }
   .fx-text { animation: none !important; transform: translateX(-50%); }
   .fx-banner { animation: none !important; transform: none; }
 }
+
+/* ---------- gold, equipment, powers (battle) ---------- */
+.hud-gold { color: var(--gold); font-variant-numeric: tabular-nums; }
+.tag-power { color: #d9f2ff; background: #1d2f4a; border-color: #5d8fd0; }
+.tag-bomb { color: #ffe0c2; background: #4a2412; border-color: #c46a2b; }
+.tag-legend {
+  color: #2a1d02; border-color: #fff2b8;
+  background: linear-gradient(90deg, #ffd36e, #ff9ec7, #9ed8ff, #b6ffa8, #ffd36e);
+}
+.timer.frozen { opacity: 1; }
+.timer.frozen .timer-fill { background: repeating-linear-gradient(90deg, #6aa8ff 0 10px, #9cc6ff 10px 20px); }
+.timer.frozen .timer-secs { color: #9cc6ff; }
+
+.power-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: stretch; }
+.btn-power {
+  min-height: 52px; padding: 4px 12px 4px 6px; font-size: .9rem; gap: 6px;
+  color: #fff6d8; border-color: #c9a64a; border-bottom-color: #5e4512;
+  background: linear-gradient(180deg, #4a3a1c, #2c2216);
+  box-shadow: 0 0 0 1px rgba(255, 220, 140, .15) inset, 0 0 14px rgba(233, 196, 106, .18);
+}
+.btn-power:not(:disabled) .sp-power { filter: drop-shadow(0 0 3px rgba(255, 226, 122, .8)); }
+.btn-power kbd { margin-left: 2px; }
+.power-badge, .equip-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 4px 10px;
+  font: 600 .8rem/1.2 var(--ui-font); color: var(--muted); cursor: pointer; text-align: left;
+  background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 10px; touch-action: manipulation;
+}
+.power-badge { padding-left: 4px; color: #f3dc9b; border-color: #8a6f2c; background: linear-gradient(180deg, rgba(74, 58, 28, .55), rgba(0, 0, 0, .3)); }
+.power-badge.is-spent { opacity: .5; }
+.power-badge .pw-auto { font-size: .68rem; color: var(--faint); }
+.equip-chip:hover, .power-badge:hover { border-color: var(--faint); color: var(--text); }
+.equip-chip.rare { border-color: #9d8237; color: #f3dc9b; }
+.equip-chip.is-empty { border-style: dashed; color: var(--faint); }
+.eq-icon { font-size: 1rem; }
+.eq-name, .pw-name { white-space: nowrap; }
+.equip-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.equip-info { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: .86rem; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--line); }
+.power-line { align-items: center; }
+.power-line .btn-continue { flex-basis: 100%; margin-top: 4px; }
+
+/* power fx */
+.fx-spirit {
+  position: absolute; left: 50%; bottom: 18px; z-index: -1; transform: translateX(-95%);
+  filter: drop-shadow(0 0 6px rgba(255, 236, 160, .9)) drop-shadow(0 0 14px rgba(150, 200, 255, .6));
+  animation: spirit-rise var(--spirit-ms, 1000ms) ease-out both;
+}
+.fx-spirit.fx-still { opacity: .85; }
+.fx-power-name { top: -16px; color: #fff3c4; font-size: 1.05rem; }
+.fx-freeze {
+  position: absolute; inset: 0; z-index: 4; border-radius: inherit;
+  background: radial-gradient(circle at 25% 60%, rgba(160, 205, 255, 0) 0, rgba(160, 205, 255, .35) 60%, rgba(40, 70, 140, .45));
+  mix-blend-mode: screen; animation: freeze 1s steps(8) both;
+}
+.fx-sight {
+  position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; z-index: 4; border-radius: 50%;
+  border: 4px solid rgba(255, 226, 122, .9); box-shadow: 0 0 18px rgba(255, 226, 122, .8);
+  animation: sight .8s steps(8) both;
+}
+.fx-body.fx-blink > .sprite { animation: blink .6s steps(6) both; }
+.fx-slash.fx-fate { width: 150px; height: 150px; margin: -85px 0 0 -75px; filter: hue-rotate(200deg) saturate(2); }
+.fx-dmg.is-fate { font-size: 2rem; color: #d8b4ff; }
+.fx-float {
+  position: absolute; left: 50%; top: calc(-8px - var(--row, 0) * 26px); z-index: 4; transform: translateX(-50%); white-space: nowrap;
+  font: 900 1.05rem/1 ui-monospace, Consolas, monospace; color: #ffe27a;
+  text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000;
+  animation: text-pop .72s steps(6) both;
+}
+.fx-float.is-guard { color: #9ff3ff; }
+.fx-float.is-hit { color: #ffcf70; }
+
+@keyframes spirit-rise {
+  0% { opacity: 0; transform: translate(-95%, 18px) scale(.8); }
+  25%, 75% { opacity: .95; transform: translate(-95%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-95%, -10px) scale(1.04); }
+}
+@keyframes freeze { 0% { opacity: 0; } 20%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sight { 0% { transform: scale(.3); opacity: 1; } 100% { transform: scale(6); opacity: 0; } }
+@keyframes blink { 0%, 100% { opacity: 1; transform: none; } 20% { opacity: .2; transform: translateX(-10px); } 50% { opacity: .9; transform: translateX(6px); } 70% { opacity: .3; } }
+
+/* ---------- reward: legendary + replacement ---------- */
+.reward-card:disabled { cursor: not-allowed; opacity: .55; transform: none; }
+.reward-card.is-legendary {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(180deg, #3d2a3f, #1d1724 75%) padding-box,
+    linear-gradient(135deg, #ffd36e, #ff9ec7, #9ed8ff, #b6ffa8, #ffd36e) border-box;
+  box-shadow: 0 0 26px rgba(255, 211, 110, .35), 0 0 46px rgba(158, 216, 255, .18);
+}
+.rc-spirit { display: flex; justify-content: center; align-items: flex-end; min-height: 64px; }
+.rc-spirit .sprite { filter: drop-shadow(0 0 6px rgba(255, 236, 160, .85)); }
+.rc-legend-note { color: #f3dc9b; }
+.rc-swap { margin: 0; font-size: .76rem; font-weight: 700; color: #ffd9a8; }
+.rc-confirm { margin: 0; font-size: .8rem; font-weight: 800; color: var(--gold); }
+.rc-block { margin: 0; font-size: .78rem; font-weight: 700; color: #ffb0b9; }
+.reward-card.is-confirm, .shop-card.is-confirm { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(233, 196, 106, .35); }
+.passive.legend { border-color: #c9a64a; color: #fff0b8; }
+
+/* ---------- merchant ---------- */
+.merchant-head { display: flex; align-items: center; gap: 14px; }
+.merchant-face {
+  flex: none; width: 72px; height: 72px; display: grid; place-items: center; font-size: 44px;
+  background: radial-gradient(closest-side, rgba(255, 182, 110, .25), transparent); border: 2px solid #6b5520; border-radius: 16px;
+}
+.merchant-say h2 { font-size: 1.35rem; color: var(--gold); }
+.gold-banner {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: var(--radius);
+  background: linear-gradient(90deg, #3a2a12, #211826); border: 1px solid #8e7a3a;
+}
+.gold-banner strong { font-size: 1.5rem; color: var(--gold); font-variant-numeric: tabular-nums; }
+.gold-banner .spins-left { margin-left: auto; font-weight: 800; color: var(--ember-2); }
+.shop-toast { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--good-bg); border: 1px solid #2c7a55; color: #c9ffe3; font-weight: 700; text-align: center; animation: rise .25s ease; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.shop-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 14px;
+  background: linear-gradient(180deg, #2d2436, #1d1724); border: 2px solid var(--line);
+}
+.shop-card.is-rare { border-color: var(--gold); background: linear-gradient(180deg, #3a2e1d, #1d1724 70%); }
+.shop-card.is-sold { opacity: .55; }
+.sc-top { display: flex; align-items: center; gap: 6px; }
+.sc-icon { font-size: 26px; line-height: 1; }
+.sc-kind { font-size: .76rem; font-weight: 800; color: var(--muted); flex: 1; }
+.sc-name { font-size: 1.05rem; font-weight: 900; }
+.sc-desc { margin: 0; font-size: .85rem; color: var(--muted); line-height: 1.45; flex: 1; }
+.sc-foot { display: flex; gap: 8px; align-items: center; }
+.sc-buy { flex: 1; justify-content: space-between; }
+.sc-cancel { flex: 0 0 auto; }
+.sc-price { font-weight: 900; color: var(--gold); font-variant-numeric: tabular-nums; }
+.btn-primary .sc-price { color: #2a1406; }
+.sc-base { color: var(--faint); font-weight: 600; }
+.sc-sold { min-height: 48px; display: inline-flex; align-items: center; font-weight: 800; color: var(--good); }
+.merchant-equip { text-align: center; }
+.btn-slots { border-color: #a1456f; background: linear-gradient(180deg, #4a2340, #2e1729); }
+
+/* ---------- slots ---------- */
+.machine {
+  display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px;
+  background: linear-gradient(180deg, #3b1d33, #1f1220); border: 3px solid #a1456f;
+  box-shadow: inset 0 0 0 3px #1a0c18, 0 0 30px rgba(255, 120, 190, .15);
+}
+.reels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.reel {
+  display: grid; place-items: center; height: 116px; border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, #0d0a10, #2b2232 50%, #0d0a10); border: 2px solid #000;
+  box-shadow: inset 0 8px 14px rgba(0, 0, 0, .7), inset 0 -8px 14px rgba(0, 0, 0, .7);
+}
+.reel.is-empty .sprite { opacity: .35; }
+.reel.is-spinning .sprite { filter: blur(1px) brightness(1.2); transform: translateY(2px); }
+.reel.is-stopped .sprite { animation: reel-stop .25s steps(3) both; }
+.slot-banner { min-height: 72px; display: flex; }
+.slot-result { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; padding: 8px; border-radius: 12px; background: rgba(0, 0, 0, .35); }
+.sr-title { font-weight: 900; font-size: 1.15rem; }
+.sr-main { font-weight: 900; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.sr-main.is-plus { color: var(--good); }
+.sr-main.is-minus { color: #ff9aa5; }
+.sr-sub, .sr-desc { margin: 0; font-size: .82rem; color: var(--muted); }
+.slot-result.is-pair .sr-title { color: var(--ember-2); }
+.slot-result.is-triple .sr-title { color: var(--gold); }
+.slot-result.is-jackpot { border: 2px solid transparent; background: linear-gradient(180deg, #3d2a3f, #1d1724) padding-box, linear-gradient(135deg, #ffd36e, #ff9ec7, #9ed8ff, #b6ffa8, #ffd36e) border-box; }
+.slot-result.is-jackpot .sr-title { color: #fff3c4; text-shadow: 0 0 12px rgba(255, 211, 110, .8); }
+.slot-result.is-power .sr-main { color: #fff0b8; }
+.jackpot-spirit { animation: pop .6s ease both; filter: drop-shadow(0 0 8px rgba(255, 236, 160, .9)) drop-shadow(0 0 18px rgba(158, 216, 255, .6)); }
+.bet-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.btn-bet { flex-direction: column; gap: 2px; min-height: 60px; }
+.bet-pct { font-weight: 900; }
+.bet-amt { font-size: .85rem; color: var(--gold); font-variant-numeric: tabular-nums; }
+.slot-why { text-align: center; }
+.pay-table { font-size: .85rem; background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.pay-table summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 800; color: var(--gold); }
+.pay-table table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.pay-table th, .pay-table td { padding: 3px 6px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.pay-table th { font-size: .74rem; color: var(--muted); }
+.pay-syms { display: inline-flex; gap: 2px; }
+.pay-jackpot td { color: #fff0b8; font-weight: 700; }
+.pay-table .note { margin-bottom: 10px; font-size: .78rem; }
+@keyframes reel-stop { 0% { transform: translateY(-14px); } 60% { transform: translateY(4px); } 100% { transform: none; } }
+
+@media (max-width: 640px) {
+  .reward-card > .rc-swap, .reward-card > .rc-confirm, .reward-card > .rc-block { grid-column: 2; }
+  .reward-card.is-legendary .rc-spirit { grid-area: icon; min-height: 0; }
+  .char-grid { grid-template-columns: 1fr 1fr; }
+  .char-card { display: flex; align-items: flex-start; padding: 10px; }
+  .char-sprite { min-height: 64px; }
+  .char-desc { font-size: .8rem; }
+}
+@media (max-width: 480px) {
+  .reel { height: 92px; }
+  .reel .sp-sym { width: calc(var(--sw) * 4px) !important; height: calc(var(--sh) * 4px) !important; }
+  .merchant-face { width: 56px; height: 56px; font-size: 34px; }
+  .gold-banner strong { font-size: 1.25rem; }
+  .eq-name, .pw-name { white-space: normal; }
+}
+@media (max-width: 420px) {
+  .hud .mini-bar { display: none; }
+}
+@media (max-width: 340px) {
+  .char-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-float { animation: none !important; transform: translateX(-50%); }
+  .fx-spirit { animation: none !important; transform: translateX(-95%); }
+  .jackpot-spirit, .reel.is-stopped .sprite { animation: none !important; }
+}

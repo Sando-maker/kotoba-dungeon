@@ -5,8 +5,10 @@ import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
-import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem } from './run.js';
-import { leaveMerchant } from './shop.js';
+import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem, activatePower, SLOTS } from './run.js';
+import { buy as shopBuy, leaveMerchant } from './shop.js';
+import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
+import { getPower } from './powers.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
@@ -23,8 +25,11 @@ import * as result from './ui/result.js';
 import * as credits from './ui/credits.js';
 import * as metaShop from './ui/meta_shop.js';
 import * as sprites from './ui/sprites.js';
+import * as merchant from './ui/merchant.js';
+import * as slots from './ui/slots.js';
+import { rewardBlock, replacedBy } from './ui/reward.js';
 
-const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites };
+const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites, merchant, slots };
 const root = document.getElementById('app');
 const DEBUG = new URLSearchParams(location.search).get('debug');
 
@@ -37,6 +42,9 @@ const state = {
   sel: null,          // select transient
   res: null,          // result payload
   confirmNew: false,
+  confirmPick: null,  // {screen, id}: an equipment replacement waiting for its second tap (reward / merchant)
+  slot: null,         // slot screen transient: {animating, id}
+  shopToast: null,
 };
 
 // ---------- persistence (disabled in debug mode) ----------
@@ -69,6 +77,7 @@ document.addEventListener('keydown', (e) => {
 function go(screen, payload) {
   clearTimers();
   keyHandler = null;
+  state.confirmPick = null;
   state.screen = screen;
   if (payload !== undefined) state.payload = payload;
   render();
@@ -136,11 +145,7 @@ async function enterBattle() {
   let run = state.run;
   if (!run) return go('title');
   if (run.status === 'reward') return go('reward');
-  if (run.status === 'merchant') {
-    // TODO(Task 5): show the merchant/slot screen instead; until then the merchant is skipped.
-    run = state.run = leaveMerchant(run);
-    persistRun();
-  }
+  if (run.status === 'merchant') return go('merchant');
   if (run.status !== 'battle') return finishRun();
   let zd;
   try { zd = await ensureZone(run.zone); } catch (e) { return showError('문제 데이터를 불러오지 못했습니다.', enterBattle); }
@@ -159,14 +164,19 @@ async function enterBattle() {
   askQuestion(toast, bossIntro);
 }
 
+// A pending powerFx.noTimer (영겁의 정적 / 투시의 눈) stops the question clock until the next answer, also after a reload.
+const timerStopped = () => !!(state.run && state.run.battle && state.run.battle.powerFx && state.run.battle.powerFx.noTimer);
+
 function askQuestion(toast = null, bossIntro = false) {
   const limitMs = timeLimitMs(state.run);
-  state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast, bossIntro }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
+  const noTimer = timerStopped();
+  state.ui = startTimer({ phase: 'ask', limitMs, feedback: null, toast, bossIntro, noTimer }, state.debug ? limitMs * 0.62 : limitMs, Date.now());
   go('battle');
   if (bossIntro) { // visual only; input stays live
     const ms = fx.playBossIntro(arena(), state.run.battle.enemy.name);
     state.ui = { ...state.ui, bossIntroUntil: Date.now() + ms };
   }
+  if (noTimer) return;
   if (document.hidden) state.ui = pauseTimer(state.ui, Date.now()); // e.g. advanced while in a background tab
   else armQuestionTimer();
 }
@@ -177,7 +187,7 @@ document.addEventListener('visibilitychange', () => {
   if (state.debug || state.screen !== 'battle') return;
   const ui = state.ui;
   if (document.hidden) {
-    if (ui.phase === 'ask' && !ui.paused) { clearTimers(); state.ui = pauseTimer(ui, Date.now()); }
+    if (ui.phase === 'ask' && !ui.paused && !ui.noTimer) { clearTimers(); state.ui = pauseTimer(ui, Date.now()); }
     else if (ui.phase === 'feedback' && ui.autoMs && !ui.autoPaused) { clearTimers(); ui.autoPaused = true; }
   } else if (ui.phase === 'ask' && ui.paused) {
     state.ui = resumeTimer(ui, Date.now());
@@ -198,7 +208,7 @@ function onAnswer(idx) {
   if (!q) return;
   if (idx !== null && (idx < 0 || idx >= q.choices.length || q.choices[idx] === null)) return;
   // A click that lands after the bar emptied (e.g. throttled background tab) counts as a timeout.
-  if (idx !== null && !state.debug && isLate(state.ui, Date.now())) idx = null;
+  if (idx !== null && !state.debug && !state.ui.noTimer && isLate(state.ui, Date.now())) idx = null;
   clearTimers();
   const item = itemById(q.itemId, run0.zone);
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
@@ -220,7 +230,7 @@ function onAnswer(idx) {
     feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
   };
   render();
-  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level);
+  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level, run0.powers || []);
   if (autoMs !== null) {
     if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
     else later(advance, autoMs);
@@ -229,13 +239,39 @@ function onAnswer(idx) {
 
 // Effects are visual only and finish inside the auto-advance window (0.8 s, 1.1 s on a kill).
 const arena = () => root.querySelector('.arena');
-function playAnswerFx(res, combo, levelUp, level) {
+function playAnswerFx(res, combo, levelUp, level, powers) {
   const stage = arena();
   if (!stage) return;
   if (res.correct) fx.playCorrect(stage, { damage: res.damageDealt, combo, killed: res.killed });
   else fx.playWrong(stage, { damage: res.damageTaken, dealt: res.damageDealt, killed: res.killed });
   if (levelUp) fx.playLevelUp(stage, level);
   if (res.revived) fx.playRevive(stage);
+  fx.playAnswerExtras(stage, res, { powers });
+}
+
+// Active power: resolved and saved first, then shown (spirit + effect). run.lastPower is read once and cleared.
+function usePower(id) {
+  if (state.screen !== 'battle' || state.ui.phase !== 'ask') return;
+  const run0 = state.run;
+  const next = activatePower(run0, id);
+  if (next === run0) return;
+  const lp = next.lastPower || { id, damage: 0, killed: false };
+  state.run = { ...next, lastPower: null };
+  persistRun();
+  const p = getPower(id);
+  if (lp.killed) { // fixed_fate: the enemy is gone, rewards are rolled; show the strike, then the reward screen
+    clearTimers();
+    state.ui = { ...withoutBossIntro(state.ui), phase: 'powerkill', toast: `✨ ${p.name} — 처치!`, fxToast: true, noTimer: false };
+    render();
+    fx.playPower(arena(), id, { name: p.name, damage: lp.damage, killed: true });
+    later(() => { if (state.screen === 'battle' && state.ui.phase === 'powerkill') go('reward'); }, 1100);
+    return;
+  }
+  if (timerStopped() && !state.ui.noTimer) { clearTimers(); state.ui = { ...state.ui, noTimer: true, paused: false }; }
+  state.ui.toast = `✨ 권능 발동 — ${p.name}`;
+  state.ui.fxToast = true;
+  render();
+  fx.playPower(arena(), id, { name: p.name, damage: lp.damage, killed: false });
 }
 
 function advance() {
@@ -363,7 +399,11 @@ const actions = {
   },
 
   answer: onAnswer,
-  advance() { if (state.ui.phase === 'feedback') { clearTimers(); advance(); } },
+  advance() {
+    if (state.ui.phase === 'feedback') { clearTimers(); advance(); }
+    else if (state.ui.phase === 'powerkill' && state.screen === 'battle') go('reward');
+  },
+  usePower,
   useHint() {
     if (state.ui.phase !== 'ask') return;
     const next = useHintInRun(state.run);
@@ -389,11 +429,65 @@ const actions = {
 
   chooseReward(id) {
     if (!state.run || state.run.status !== 'reward') return;
+    const it = id === null ? null : getItem(id);
+    if (it && rewardBlock(state.run, it)) return;
+    // Replacing equipped gear takes a second tap on the same card.
+    if (it && replacedBy(state.run, it) && !(state.confirmPick && state.confirmPick.id === id)) {
+      state.confirmPick = { screen: 'reward', id };
+      return render();
+    }
+    state.confirmPick = null;
     let next;
     try { next = chooseReward(state.run, id); } catch (e) { return; }
     state.run = next;
     persistRun();
     if (next.status === 'cleared') return finishRun();
+    enterBattle();
+  },
+
+  cancelPick() { state.confirmPick = null; render(); },
+
+  // ---- merchant / slots (every change is saved before anything is shown) ----
+  shopBuy(id) {
+    const run = state.run;
+    if (!run || run.status !== 'merchant') return;
+    const it = getItem(id);
+    if (!it) return;
+    const replacing = SLOTS.includes(it.kind) && run.equip && run.equip[it.kind];
+    if (replacing && !(state.confirmPick && state.confirmPick.id === id)) {
+      state.confirmPick = { screen: 'merchant', id };
+      return render();
+    }
+    state.confirmPick = null;
+    const next = shopBuy(run, id);
+    if (next === run) return render();
+    state.run = next;
+    persistRun();
+    state.shopToast = `구입 완료: ${it.name} (💰 −${run.gold - next.gold})`;
+    render();
+  },
+  openSlots() { if (state.run && state.run.status === 'merchant') { state.slot = null; go('slots'); } },
+  closeSlots() { state.slot = null; if (state.run && state.run.status === 'merchant') go('merchant'); },
+  spin(fraction) {
+    const run = state.run;
+    if (!run || run.status !== 'merchant' || state.screen !== 'slots' || (state.slot && state.slot.animating)) return;
+    const next = slotSpin(run, fraction);
+    if (next === run) return;
+    state.run = next;
+    persistRun(); // result, payout and spins left are stored before the reels move
+    state.slot = { animating: !fx.prefersReducedMotion(), id: Date.now() };
+    render();
+  },
+  slotDone() {
+    if (!state.slot || !state.slot.animating) return;
+    state.slot = { ...state.slot, animating: false };
+    if (state.screen === 'slots') render();
+  },
+  leaveShop() {
+    if (!state.run || state.run.status !== 'merchant') return;
+    state.slot = null;
+    state.run = leaveMerchant(state.run);
+    persistRun();
     enterBattle();
   },
 
@@ -410,12 +504,35 @@ async function debugBoot(screen) {
   state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
   const mkRun = () => {
     let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42);
-    r = { ...r, floor: Number(p.get('floor') || 3), gold: 120 };
+    r = { ...r, floor: Number(p.get('floor') || 3), gold: Number(p.get('gold') || 120) };
     for (const id of ['iron_sword', 'potion', 'eraser', 'hourglass', 'leather_armor', 'lucky_coin']) r = addItem(r, id);
+    // &power=<id>[,<id>]: owned powers, ready to use
+    for (const id of (p.get('power') || '').split(',').filter(Boolean)) r = addItem(r, id);
     return r;
   };
+  // A run standing at the merchant after floor B.merchantFloor (the real reward -> merchant path).
+  const mkMerchantRun = async () => {
+    const r = startFloor({ ...mkRun(), floor: B.merchantFloor });
+    return chooseReward({ ...afterBattle(r, true), gold: Number(p.get('gold') || 120) }, null);
+  };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
-  if (screen === 'select') { state.sel = { character: 'skeleton', zone: 6 }; return go('select'); }
+  if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6 }; return go('select'); }
+  if (screen === 'merchant') { state.run = await mkMerchantRun(); return go('merchant'); }
+  if (screen === 'slots') {
+    // &spin=<sym,sym,sym> shows that result as the last spin (a jackpot grants a power like a real spin would).
+    let r = await mkMerchantRun();
+    const reels = (p.get('spin') || '').split(',');
+    if (reels.length === 3 && reels.every(s => SYMBOLS.includes(s))) {
+      const bet = betFor(r.gold, 0.25);
+      const { kind, mul } = slotEvaluate(reels);
+      const power = kind === 'jackpot' && (r.powers || []).length < 2 ? ['still_world', 'mirror_knight', 'fixed_fate'].find(id => !(r.powers || []).includes(id)) : null;
+      const payout = power ? 0 : Math.floor(bet * mul);
+      if (power) r = addItem(r, power);
+      r = { ...r, gold: r.gold - bet + payout, merchant: { ...r.merchant, spinsLeft: r.merchant.spinsLeft - 1, lastSpin: { reels, bet, payout, power } } };
+    }
+    state.run = r;
+    return go('slots');
+  }
   if (screen === 'credits' || screen === 'meta_shop' || screen === 'sprites') return go(screen);
   if (screen === 'placement') {
     actions.startPlacement();
@@ -429,6 +546,12 @@ async function debugBoot(screen) {
     if (p.get('fx')) return debugFx(p.get('fx'), r, zd, p);
     state.run = r;
     askQuestion();
+    // &use=<power id> activates it once (&hold=1 keeps the effect nodes, &motion=reduce shows them still)
+    if (p.get('use')) {
+      if (p.get('motion') === 'reduce') fx.setReducedMotion(true);
+      if (p.get('hold')) fx.setScheduler({ set: () => 0, clear: () => {} });
+      usePower(p.get('use'));
+    }
     const fb = p.get('fb');
     if (fb) {
       const q = state.run.battle.question;
@@ -438,7 +561,14 @@ async function debugBoot(screen) {
   }
   if (screen === 'reward') {
     state.run = afterBattle(r, true);
-    return go('reward');
+    // &legendary=<id>: the first card becomes that power (default thousand_fists); &confirm=1 pre-taps a slot card
+    if (p.get('legendary') !== null) {
+      const id = getPower(p.get('legendary')) ? p.get('legendary') : 'thousand_fists';
+      state.run = { ...state.run, pendingRewards: [id, 'chain_armor', ...state.run.pendingRewards.filter(x => x !== id && x !== 'chain_armor').slice(0, 1)] };
+    }
+    go('reward');
+    if (p.get('confirm')) { const slot = state.run.pendingRewards.find(x => replacedBy(state.run, getItem(x))); if (slot) actions.chooseReward(slot); }
+    return;
   }
   if (screen === 'result') {
     const wrong = zd.items.slice(0, 6).map(i => i.id);

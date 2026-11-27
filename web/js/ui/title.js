@@ -11,7 +11,7 @@ export function render(root, state, actions) {
   if (run) {
     menu.append(h('button', { class: 'btn btn-primary btn-big', onclick: actions.continueRun },
       h('span', { class: 'btn-main' }, '이어하기'),
-      h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[run.character]} ${CHARACTERS[run.character].name} · ${zoneLabel(run.zone)} · ${run.floor}층 · Lv ${run.level}`)));
+      h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[run.character]} ${CHARACTERS[run.character].name} · ${zoneLabel(run.zone)} · ${run.status === 'merchant' ? '🧳 상인' : `${run.floor}층`} · Lv ${run.level}`)));
   }
   if (state.confirmNew) {
     menu.append(h('div', { class: 'confirm', role: 'alert' },
