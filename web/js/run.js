@@ -283,7 +283,7 @@ const spendPowers = (uses, ids) => ids.reduce((u, id) => ({ ...u, [id]: (Number.
 // otherwise the same run is returned (identity).
 // Effects: eternal_hush -> powerFx {hush, noTimer}; void_moment -> powerFx {erased}; clear_sight -> 2 wrong
 // choices removed now + powerFx {noTimer}; medusa_gaze -> battle.petrifyTurns = PETRIFY_TURNS;
-// fixed_fate -> normal enemy killed or boss hp −round(50% maxHp); poseidon_wave -> min(hp, atk × 3) damage;
+// fixed_fate -> normal enemy killed or boss hp −round(50% maxHp); poseidon_wave -> min(hp, round(atk × POSEIDON_ATK_MUL)) damage;
 // pandora_box -> one PANDORA_ODDS outcome rolled with the run rng (kill like fixed_fate but boss −40%, full heal,
 // gold ×2 (at least + killGold), curse −round(20% maxHp) hp, never below 1).
 // A power kill takes the normal kill flow (powerStrike): heal_on_kill hooks, kill gold, B.expPerCorrect(zone) EXP,

@@ -9,7 +9,7 @@ import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun
 import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
 import { getPower, POWER_CAP, HERMES_FAST_MUL } from './powers.js';
-import { awaken as awakenWeapon, canAwaken, rollPotential, sanitizePotential, GRADES } from './potential.js';
+import { awaken as awakenWeapon, canAwaken, rollPotential, sanitizePotential, weaponOf, GRADES } from './potential.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs, answerFrac } from './qtimer.js';
@@ -31,7 +31,7 @@ import * as slots from './ui/slots.js';
 import * as awakenScreen from './ui/awaken.js';
 import { rewardBlock, replacedBy } from './ui/reward.js';
 import { spinLocked, SPIN_LOCK_MS } from './ui/slots.js';
-import { AWAKEN_LOCK_MS, awakenLocked } from './ui/awaken.js';
+import { AWAKEN_LOCK_MS, awakenLocked, awakenLossText } from './ui/awaken.js';
 import { pandoraText } from './fx.js';
 
 const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites, merchant, slots, awaken: awakenScreen };
@@ -489,6 +489,13 @@ const actions = {
   awaken() {
     const run = state.run;
     if (!run || run.status !== 'merchant' || state.screen !== 'awaken' || awakenLocked(state.awk, Date.now()) || canAwaken(run) !== null) return;
+    // A triple resonance / legendary potential is only rerolled on a second tap (confirmStep, like replacements).
+    if (awakenLossText((weaponOf(run) || {}).potential)) {
+      const step = confirmStep(state.confirmPick, 'awaken', 'stone', Date.now());
+      if (step === 'wait') return;
+      if (step === 'ask') { state.confirmPick = { screen: 'awaken', id: 'stone', at: Date.now() }; return render(); }
+    }
+    state.confirmPick = null;
     const next = awakenWeapon(run);
     if (next === run) return;
     state.run = next;

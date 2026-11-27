@@ -3,7 +3,7 @@
 // nothing. Entering the screen shows the last result statically and never awakens by itself.
 import { getItem } from '../items.js';
 import { weaponOf } from '../run.js';
-import { awakenCost, canAwaken, GRADE_NAMES, GRADE_UP_P, RESONANCE_MUL, LINE_TYPES } from '../potential.js';
+import { awakenCost, canAwaken, isTripleResonance, GRADE_NAMES, GRADE_UP_P, RESONANCE_MUL, LINE_TYPES } from '../potential.js';
 import { spriteEl } from '../sprites/index.js';
 import { h, KIND_ICON } from '../uikit.js';
 import { potentialBlock, RESONANCE_LABEL } from './potential_view.js';
@@ -13,6 +13,13 @@ export const AWAKEN_MS = 1600; // shimmer ~1.2 s, lines revealed one by one, the
 // so a double-tap can never awaken twice.
 export const AWAKEN_LOCK_MS = 400;
 export const awakenLocked = (awk, now) => !!awk && (!!awk.animating || (Number(awk.lockUntil) || 0) > now);
+
+// What a reroll would throw away when it is worth a second tap (triple resonance or a legendary potential), else null.
+export function awakenLossText(p) {
+  if (isTripleResonance(p)) return `${RESONANCE_LABEL}이 사라집니다`;
+  if (p && p.grade === 'legendary') return '레전드리 잠재 3줄이 다시 뽑힙니다';
+  return null;
+}
 
 const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
 const RES_TOTAL = Math.round((1 + LINE_TYPES.atk_pct.values[3]) ** 3 * RESONANCE_MUL * 10) / 10;
@@ -45,6 +52,8 @@ export function render(root, state, actions) {
   const why = canAwaken(run);
   // The stored result belongs to the weapon only while it still carries that potential.
   const la = m.lastAwaken && w && same(m.lastAwaken.after, w.potential) ? m.lastAwaken : null;
+  const loss = w ? awakenLossText(w.potential) : null;
+  const confirming = !!loss && !!state.confirmPick && state.confirmPick.screen === 'awaken';
 
   let body;
   if (la) {
@@ -66,10 +75,10 @@ export function render(root, state, actions) {
   }).join(' · ');
 
   const btn = h('button', {
-    class: 'btn btn-primary btn-big btn-awaken', disabled: locked || why !== null, onclick: actions.awaken,
-    'aria-label': `골드 ${cost}로 ${la ? '다시 ' : ''}각성`,
+    class: `btn btn-primary btn-big btn-awaken ${confirming ? 'is-confirm' : ''}`, disabled: locked || why !== null, onclick: actions.awaken,
+    'aria-label': `골드 ${cost}로 ${la ? '다시 ' : ''}각성${confirming ? ' (확인)' : ''}`,
   },
-  h('span', { class: 'btn-main' }, la ? '💎 다시 각성' : '💎 각성!'),
+  h('span', { class: 'btn-main' }, confirming ? '💎 그래도 각성' : (la ? '💎 다시 각성' : '💎 각성!')),
   h('span', { class: 'btn-sub' }, `💰 ${cost} `, h('kbd', {}, 'A')));
 
   root.append(h('div', { class: 'screen awaken-screen' },
@@ -88,6 +97,9 @@ export function render(root, state, actions) {
           it ? h('p', { class: 'note' }, it.desc) : null)),
       body),
     btn,
+    confirming ? h('div', { class: 'awk-confirm', role: 'alert' },
+      h('p', { class: 'rc-confirm' }, `⚠️ ${loss}. 한 번 더 누르면 다시 뽑습니다.`),
+      h('button', { class: 'btn btn-ghost', onclick: actions.cancelPick }, '취소')) : null,
     why && !animating ? h('p', { class: 'rc-block awk-why' }, why) : null,
     h('p', { class: 'note awk-rules' }, '잠재가 있으면 등급 상승을 판정한 뒤 3줄을 모두 다시 뽑는다. ',
       `등급 상승: ${up}. 이번 방문에서 쓸 때마다 가격이 오른다.`),
@@ -103,7 +115,7 @@ export function render(root, state, actions) {
 
   actions.setKeys((e) => {
     if (e.code === 'KeyA') { if (!awakenLocked(state.awk, Date.now()) && canAwaken(state.run) === null) actions.awaken(); return true; }
-    if (e.key === 'Escape') { actions.closeAwaken(); return true; }
+    if (e.key === 'Escape') { if (confirming) actions.cancelPick(); else actions.closeAwaken(); return true; }
     return false;
   });
 }

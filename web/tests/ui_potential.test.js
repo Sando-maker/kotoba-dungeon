@@ -234,7 +234,7 @@ test('merchant: weapon stock potential, current-weapon potential summary, 각성
 });
 
 // ---- awaken screen ----
-const aActions = (o = {}) => ({ setKeys: noop, awaken: noop, awakenDone: noop, closeAwaken: noop, leaveToTitle: noop, ...o });
+const aActions = (o = {}) => ({ setKeys: noop, awaken: noop, awakenDone: noop, closeAwaken: noop, leaveToTitle: noop, cancelPick: noop, ...o });
 test('awaken: entering shows the stored result statically and never awakens by itself', () => {
   const run = awaken(merchantRun(pot('epic', 2)));
   const snap = JSON.stringify(run);
@@ -286,4 +286,34 @@ test('awaken: grade-up and triple-resonance results; locked while animating or w
   awakenUi.render(root, { run: { ...run, gold: 0 }, awk: null }, aActions());
   assert(root.querySelector('.btn-awaken').disabled && root.querySelector('.awk-why').textContent.includes('골드'));
   assert(GRADES.includes(weaponOf(run).potential.grade));
+});
+
+test('awaken: rerolling a triple resonance / legendary potential asks for a second tap naming the loss', () => {
+  assertEq(awakenUi.awakenLossText(RES), '삼중 공명이 사라집니다');
+  const leg = sanitizePotential({ grade: 'legendary', lines: [{ type: 'atk_pct', grade: 'legendary' }, { type: 'gold_pct', grade: 'unique' }, { type: 'atk_pct', grade: 'legendary' }] });
+  assertEq(awakenUi.awakenLossText(leg), '레전드리 잠재 3줄이 다시 뽑힙니다');
+  assertEq(awakenUi.awakenLossText(pot('unique', 3)), null);
+  assertEq(awakenUi.awakenLossText(null), null);
+  const base = merchantRun(pot('epic', 2));
+  const run = { ...addItem(base, 'iron_sword', RES), merchant: { ...base.merchant, lastAwaken: { before: pot('unique', 4), after: RES, gradeUp: true, resonance: true } } };
+  let cancels = 0;
+  let root = h('div');
+  awakenUi.render(root, { run, awk: null, confirmPick: null }, aActions());
+  assert(!root.querySelector('.awk-confirm'), 'no confirm before the first tap');
+  root = h('div');
+  awakenUi.render(root, { run, awk: null, confirmPick: { screen: 'awaken', id: 'stone', at: 0 } }, aActions({ cancelPick: () => { cancels += 1; } }));
+  const c = root.querySelector('.awk-confirm');
+  assert(c && c.textContent.includes('삼중 공명이 사라집니다'), 'confirm names the loss');
+  assert(root.querySelector('.btn-awaken.is-confirm').textContent.includes('그래도 각성'));
+  c.querySelector('button').click();
+  assertEq(cancels, 1);
+  // an epic potential needs no confirm even with a stale confirmPick
+  root = h('div');
+  awakenUi.render(root, { run: base, awk: null, confirmPick: { screen: 'awaken', id: 'stone', at: 0 } }, aActions());
+  assert(!root.querySelector('.awk-confirm'));
+});
+
+test('fx: a pandora curse that deals 0 damage reads as a lucky escape', () => {
+  assert(fx.pandoraText({ outcome: 'curse', amount: 0 }).includes('운 좋게 무사했다'));
+  assert(!fx.pandoraText({ outcome: 'curse', amount: 0 }).includes('−0'));
 });

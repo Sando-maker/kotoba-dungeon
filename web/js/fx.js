@@ -239,7 +239,7 @@ export function pandoraText({ outcome, amount = 0, damage = 0, killed = false } 
   if (outcome === 'kill') return killed ? '💀 재앙이 적을 덮쳤다!' : `💥 재앙이 보스를 덮쳤다! −${damage}`;
   if (outcome === 'heal') return `💚 희망! 체력 전부 회복${amount > 0 ? ` (+${amount})` : ''}`;
   if (outcome === 'gold') return `💰 황금이 쏟아졌다! +${amount}`;
-  if (outcome === 'curse') return `🌑 꽝… 체력 −${amount}`;
+  if (outcome === 'curse') return amount > 0 ? `🌑 꽝… 체력 −${amount}` : '🍀 꽝! …그런데 운 좋게 무사했다!';
   return '📦 상자가 열렸다';
 }
 export function playPower(stage, id, { name = '', damage = 0, killed = false, outcome = null, amount = 0 } = {}) {
