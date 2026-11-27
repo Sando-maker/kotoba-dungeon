@@ -1,6 +1,7 @@
 import { B } from '../balance.js';
 import { getItem } from '../items.js';
-import { floorHealAmount, floorHealPct, ownedItems, hookItems, equipId, TOOL_CAP, POWER_CAP, SLOTS } from '../run.js';
+import { floorHealAmount, floorHealPct, ownedItems, hookItems, equipId, weaponOf, TOOL_CAP, POWER_CAP, SLOTS } from '../run.js';
+import { potentialBlock, potentialLossText, gradePill, potentialText } from './potential_view.js';
 import { spriteEl, spriteKeyForPower } from '../sprites/index.js';
 import { h, zoneLabel, KIND_ICON, KIND_NAME } from '../uikit.js';
 
@@ -23,6 +24,7 @@ export function render(root, state, actions) {
   const owned = ownedItems(run);
   const hooked = hookItems(run);
   const confirmId = state.confirmPick && state.confirmPick.screen === 'reward' ? state.confirmPick.id : null;
+  const curPot = weaponOf(run) ? weaponOf(run).potential : null;
 
   const cards = h('div', { class: 'reward-grid' }, offers.map((it, i) => {
     const block = rewardBlock(run, it);
@@ -31,8 +33,10 @@ export function render(root, state, actions) {
     const legend = it.rarity === 'legendary';
     const tag = RARITY_TAG[it.rarity];
     const spriteKey = legend ? spriteKeyForPower(it.id) : null;
+    const pot = it.kind === 'weapon' ? (run.pendingPotentials || {})[it.id] || null : null;
+    const loss = it.kind === 'weapon' && old ? potentialLossText(curPot) : null;
     return h('button', {
-      class: `reward-card k-${it.kind} ${it.rarity === 'rare' ? 'is-rare' : ''} ${legend ? 'is-legendary' : ''} ${confirming ? 'is-confirm' : ''}`,
+      class: `reward-card k-${it.kind} ${it.rarity === 'rare' ? 'is-rare' : ''} ${legend ? 'is-legendary' : ''} ${confirming ? 'is-confirm' : ''} ${pot ? `has-pot g-${pot.grade}` : ''}`,
       disabled: !!block, onclick: () => actions.chooseReward(it.id),
     },
     h('span', { class: 'rc-top' },
@@ -42,10 +46,11 @@ export function render(root, state, actions) {
       : h('span', { class: 'rc-icon', 'aria-hidden': 'true' }, KIND_ICON[it.kind]),
     h('span', { class: 'rc-name' }, it.name),
     h('span', { class: 'rc-desc' }, it.desc),
+    pot ? potentialBlock(pot, { compact: true, className: 'rc-pot' }) : null,
     legend ? h('span', { class: 'rc-owned rc-legend-note' }, `권능 ${(run.powers || []).length}/${POWER_CAP} · 등 뒤에 정령이 깃든다`) : null,
     it.kind === 'tool' && ownedCount(it.id) ? h('span', { class: 'rc-owned' }, `보유 ${ownedCount(it.id)}개`) : null,
     old ? h('span', { class: 'rc-swap' }, `장착 교체: 현재 ${old.name} → 새 ${it.name}`) : null,
-    confirming ? h('span', { class: 'rc-confirm', role: 'status' }, '한 번 더 누르면 교체합니다') : null,
+    confirming ? h('span', { class: 'rc-confirm', role: 'status' }, loss ? `${loss}. 한 번 더 누르면 교체합니다` : '한 번 더 누르면 교체합니다') : null,
     block ? h('span', { class: 'rc-block' }, block) : null,
     h('kbd', { class: 'rc-key' }, String(i + 1)));
   }));
@@ -71,7 +76,9 @@ export function render(root, state, actions) {
     owned.length || (run.tools || []).length ? h('section', { class: 'inventory' },
       h('h3', { class: 'sec-title' }, '가진 것'),
       h('div', { class: 'passive-row' },
-        equipped.map(it => h('span', { class: `passive ${it.rarity === 'rare' ? 'rare' : ''}`, title: it.desc }, KIND_ICON[it.kind], ' ', it.name)),
+        equipped.map(it => (it.kind === 'weapon' && curPot
+          ? h('span', { class: `passive pot-chip g-${curPot.grade}`, title: `${it.desc} · ${potentialText(curPot)}` }, KIND_ICON[it.kind], ' ', it.name, ' ', gradePill(curPot, 'is-mini'))
+          : h('span', { class: `passive ${it.rarity === 'rare' ? 'rare' : ''}`, title: it.desc }, KIND_ICON[it.kind], ' ', it.name))),
         others.map(it => h('span', { class: `passive ${it.rarity === 'rare' ? 'rare' : ''} ${it.rarity === 'legendary' ? 'legend' : ''}`, title: it.desc }, KIND_ICON[it.kind], ' ', it.name))),
       (run.tools || []).length ? h('p', { class: 'note' }, `${KIND_ICON.tool} 도구 ${run.tools.length}/${TOOL_CAP}: ${run.tools.map(id => (getItem(id) || { name: id }).name).join(', ')}`) : null) : null));
 

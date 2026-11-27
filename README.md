@@ -7,6 +7,7 @@ JLPT N5부터 한자검정 1급 수준까지 8개 구역(0~7)으로 이어지며
 - 적을 쓰러뜨리면 무기·도구·이능력 중 하나를 고르고, 다음 층으로 내려가며 체력이 조금 회복됩니다.
 - 각 구역의 5층은 보스층입니다. 보스를 쓰러뜨리면 다음 구역이 열립니다.
 - 캐릭터는 3명(모험가·스켈레톤·로봇)이고 각자 플레이 방식이 다릅니다.
+- 무기에는 잠재능력(레어·에픽·유니크·레전드리, 3줄)이 붙을 수 있고, 상인의 각성석으로 다시 뽑을 수 있습니다.
 - 틀린 문제는 오답노트에 올라가 다음 판에서 더 자주 나옵니다.
 - 진행 상황은 브라우저(localStorage)에 저장됩니다. 서버·가입은 필요 없습니다.
 
@@ -45,7 +46,7 @@ py -X utf8 -m tools.audit_data
   & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --virtual-time-budget=10000 --dump-dom http://localhost:8000/tests/test.html
   ```
 
-- 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`, `merchant`, `slots`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
+- 화면 확인용 디버그 모드: `http://localhost:8000/?debug=battle` (그 밖에 `title`, `select`, `placement`, `reward`, `result`, `credits`, `meta_shop`, `merchant`, `slots`, `awaken`; `&zone=0~7`, `&fb=right|wrong|timeout`). 디버그 모드는 저장하지 않습니다.
   - 스프라이트 갤러리: `?debug=sprites` (`&scale=1~8` 확대 배율, `&only=이름,이름` 일부만 표시).
   - 전투 효과 재생: `?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|revive|boss>` (`&freeze=<ms>` 시작 후 해당 시점에 멈춤, `&motion=reduce` 동작 줄이기 강제).
   - 결과 화면: `?debug=result` (`&status=cleared`면 클리어 화면, 기본은 사망 화면).
@@ -54,6 +55,9 @@ py -X utf8 -m tools.audit_data
   - 권능: `?debug=battle&power=<id>[,<id>]` (가진 권능, 바로 사용 가능; `&use=<id>` 한 번 발동, `&hold=1&motion=reduce` 발동 연출을 멈춘 채로 표시).
   - 보상의 전설 카드: `?debug=reward&legendary=<id>` (`&confirm=1` 장착 교체 확인 상태).
   - 캐릭터 선택: `?debug=select` (`&char=<id>` 선택된 캐릭터).
+  - 무기 잠재: `&potential=<rare|epic|unique|legendary>` (`&res=1`이면 삼중 공명)을 `battle`·`merchant`·`reward`에 붙이면 장착 무기(상인은 진열 무기도, 보상은 첫 카드 무기)가 그 등급의 잠재를 가집니다. 예: `?debug=reward&potential=epic&confirm=1` (잠재가 사라진다는 교체 확인).
+  - 각성석: `?debug=awaken` (`&result=gradeup|resonance|plain` 마지막 각성 결과를 그대로 표시, `&anim=1` 그 연출 재생, `&motion=reduce`; 아무것도 굴리거나 저장하지 않음).
+  - 그리스 권능: `?debug=battle&power=<id>` — 아테나의 방패는 다음 공격을 막을 차례, 프로메테우스의 불은 화상 2겹으로 시작하고, 하데스의 계약은 `&fb=wrong`이면 체력 1에서 쓰러집니다. `&petrify=<n>` 적이 석화된 채 시작, `&use=pandora_box&outcome=<kill|heal|gold|curse>` 판도라 결과 지정, `&fb=right|wrong` + `&hold=1&motion=reduce` 답 연출(벼락·질풍·방패·화상)을 멈춘 채로 표시.
 
 ## 라이선스
 

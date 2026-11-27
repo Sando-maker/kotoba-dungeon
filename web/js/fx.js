@@ -234,26 +234,52 @@ function spirit(stage, p, id, ms, still) {
 
 // Active power activation: spirit + name + a short effect per power. Fits inside the kill window (1.1 s).
 export const POWER_DUR = 1000;
-export function playPower(stage, id, { name = '', damage = 0, killed = false } = {}) {
+// Pandora's box outcome banner text (Korean), from run.lastPower {outcome, amount, damage, killed}.
+export function pandoraText({ outcome, amount = 0, damage = 0, killed = false } = {}) {
+  if (outcome === 'kill') return killed ? '💀 재앙이 적을 덮쳤다!' : `💥 재앙이 보스를 덮쳤다! −${damage}`;
+  if (outcome === 'heal') return `💚 희망! 체력 전부 회복${amount > 0 ? ` (+${amount})` : ''}`;
+  if (outcome === 'gold') return `💰 황금이 쏟아졌다! +${amount}`;
+  if (outcome === 'curse') return `🌑 꽝… 체력 −${amount}`;
+  return '📦 상자가 열렸다';
+}
+export function playPower(stage, id, { name = '', damage = 0, killed = false, outcome = null, amount = 0 } = {}) {
   const still = prefersReducedMotion();
   const p = role(stage, 'player'), e = role(stage, 'enemy');
   spirit(stage, p, id, POWER_DUR, still);
   if (name) spawn(stage, p, node('fx-text fx-power-name', name, still), POWER_DUR);
-  if (id === 'fixed_fate') damageNumber(stage, e, damage, 'is-fate', 800, still ? 0 : 200, still);
+  const hitsEnemy = id === 'fixed_fate' || id === 'poseidon_wave' || (id === 'pandora_box' && outcome === 'kill');
+  if (hitsEnemy) damageNumber(stage, e, damage, id === 'poseidon_wave' ? 'is-wave' : 'is-fate', 800, still ? 0 : 200, still);
+  if (id === 'pandora_box') {
+    spawn(stage, stage, node(`fx-banner fx-pandora is-${outcome || 'none'}`, pandoraText({ outcome, amount, damage, killed }), still), POWER_DUR);
+    if (outcome === 'curse') damageNumber(stage, p, amount, 'is-hurt', 700, 0, still);
+  }
+  if (id === 'medusa_gaze') spawn(stage, e, node('fx-float is-stone', '석화!', still), still ? POWER_DUR : POWER_DUR - 250, still ? 0 : 250);
   if (still) {
     pulse(stage, p, 'fx-glow', 150);
-    if (id === 'fixed_fate') pulse(stage, e, 'fx-flash', 150);
+    if (hitsEnemy) pulse(stage, e, 'fx-flash', 150);
     return POWER_DUR;
   }
   pulse(stage, p, 'fx-glow', 450);
   if (id === 'eternal_hush') spawn(stage, stage, node('fx-freeze'), POWER_DUR);
   else if (id === 'clear_sight') spawn(stage, stage, node('fx-sight'), 800);
   else if (id === 'void_moment') pulse(stage, p, 'fx-blink', 600, { delay: 150 });
-  else if (id === 'fixed_fate') {
+  else if (id === 'fixed_fate' || (id === 'pandora_box' && outcome === 'kill')) {
     spawn(stage, e, node('fx-slash fx-fate'), 360, 200);
     pulse(stage, e, 'fx-flash', 160, { delay: 260 });
     if (killed) scatter(stage, e, 300);
     else pulse(stage, stage, 'shake', 300, { delay: 260 });
+  } else if (id === 'poseidon_wave') {
+    spawn(stage, stage, node('fx-wave'), 800, 80);
+    pulse(stage, e, 'fx-flash', 160, { delay: 380 });
+    if (killed) scatter(stage, e, 420);
+    else pulse(stage, stage, 'shake', 300, { delay: 380 });
+  } else if (id === 'medusa_gaze') {
+    spawn(stage, e, node('fx-gaze'), 700, 100);
+    pulse(stage, e, 'fx-petrify', 600, { delay: 150 });
+  } else if (id === 'pandora_box') {
+    spawn(stage, p, node('fx-box'), 800);
+    if (outcome === 'curse') pulse(stage, p, 'fx-hurt', 220, { delay: 200 });
+    if (outcome === 'heal') pulse(stage, p, 'fx-holy', 300, { delay: 200 });
   }
   return POWER_DUR;
 }
@@ -262,10 +288,20 @@ export function playPower(stage, id, { name = '', damage = 0, killed = false } =
 // stacked so they never overlap; a passive power that triggered also shows its spirit. Ends by 820 ms, so it
 // fits the 0.8 s correct-answer window (and is cut by the next render otherwise, like every effect).
 export const EXTRA_DUR = 820;
-export function answerExtras(res) {
+// opts: {fast} (hermes_wings' quick bonus applied), {maxHpBefore} (for the hades_pact max-HP drop).
+export function answerExtras(res, { fast = false, maxHpBefore = null, maxHpAfter = null } = {}) {
   const out = [];
   if (res.evaded || res.dodged) out.push(['player', '회피!', 'is-guard', res.evaded ? 'void_moment' : null]);
   if (res.barrier) out.push(['player', '방벽!', 'is-guard', null]);
+  if (res.aegis) out.push(['player', '방패!', 'is-guard', 'athena_aegis']);
+  if (res.hades) {
+    out.push(['player', '하데스의 계약!', 'is-guard', 'hades_pact']);
+    if (maxHpBefore && maxHpAfter) out.push(['player', `최대 체력 ${maxHpBefore}→${maxHpAfter}`, 'is-hurt', null]);
+  }
+  if (res.petrified && !res.correct && !res.killed && !res.evaded) out.push(['enemy', '석화 — 공격 불가', 'is-stone', null]);
+  if (fast && res.correct) out.push(['enemy', '질풍!', 'is-hit', 'hermes_wings']);
+  if (res.bolt) out.push(['enemy', `⚡ -${res.bolt}`, 'is-bolt', 'zeus_bolt']);
+  if (res.burn) out.push(['enemy', `🔥 -${res.burn}`, 'is-burn', 'prometheus_fire']);
   if (res.endured) out.push(['player', '버텼다!', 'is-guard', 'undying_oath']);
   if (res.rewound) out.push(['player', '되감기!', 'is-guard', 'rewind_hand']);
   if (res.correct && res.hits && res.hits.length > 1) out.push(['enemy', `${res.hits.length}연격!`, 'is-hit', 'eternal_hush']);
@@ -274,10 +310,15 @@ export function answerExtras(res) {
   if (res.reflected) out.push(['enemy', `반사 -${res.reflected}`, 'is-hit', 'mirror_knight']);
   return out;
 }
-export function playAnswerExtras(stage, res, { powers = [] } = {}) {
-  const list = answerExtras(res);
+export function playAnswerExtras(stage, res, { powers = [], ...opts } = {}) {
+  const list = answerExtras(res, opts);
   if (!list.length) return 0;
   const still = prefersReducedMotion();
+  if (res.bolt && !still) { // the bolt strikes the enemy just after the main hit
+    const e = role(stage, 'enemy');
+    spawn(stage, e, node('fx-bolt'), 360, 160);
+    pulse(stage, e, 'fx-flash', 120, { delay: 220 });
+  }
   const n = { player: 0, enemy: 0 };
   let spirited = false;
   list.forEach(([who, text, cls, spiritId], i) => {

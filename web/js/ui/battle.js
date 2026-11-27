@@ -2,12 +2,16 @@ import { B } from '../balance.js';
 import { CHARACTERS } from '../characters.js';
 import { getItem } from '../items.js';
 import { comboCapOf } from '../combat.js';
-import { hookItems, equipId, SLOTS } from '../run.js';
+import { hookItems, equipId, weaponOf, SLOTS } from '../run.js';
 import { getPower, powerUsesLeft } from '../powers.js';
 import { h, ja, bar, zoneLabel, ZONES, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
 import { spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
+import { potentialText, potentialBlock, gradePill } from './potential_view.js';
+import { isTripleResonance } from '../potential.js';
 
 const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
+// The powerkill phase's line, by the power that killed (ui.killBy).
+const KILL_LINE = { fixed_fate: '운명이 정해졌다.', poseidon_wave: '해일이 적을 삼켰다.', pandora_box: '상자 속 재앙이 적을 덮쳤다.' };
 
 function solvedForm(item) {
   if (item.type === 'yoji') return ja(String(item.prompt).replace('○', item.answer));
@@ -47,6 +51,9 @@ export function render(root, state, actions) {
   const pClass = ['fighter', 'player'];
   const eClass = ['fighter', 'enemy'];
   if ((res && res.killed) || locked) eClass.push('dead');
+  const petrify = Number.isInteger(view.petrifyTurns) ? view.petrifyTurns : 0;
+  const burn = Number.isInteger(view.burnStacks) ? view.burnStacks : 0;
+  if (petrify > 0 && enemy.hp > 0) eClass.push('is-petrified');
   // Level-up / revive / boss entrance get a visual effect; the toast stays for screen readers.
   const fxToast = !!((res && res.revived) || (fb && fb.levelUp) || ui.bossIntro || ui.fxToast);
   const toastText = res && res.revived ? '💀 부활했다!' : (fb && fb.levelUp ? `⬆️ 레벨 업! Lv ${run.level}` : ui.toast);
@@ -86,7 +93,10 @@ export function render(root, state, actions) {
     h('div', { class: eClass.join(' ') },
       enemyBody,
       h('div', { class: 'f-info' },
-        h('div', { class: 'f-name' }, bombs > 0 ? h('span', { class: 'tag tag-bomb', title: `설치된 폭탄 ${bombs}개 — 다음 정답 때 폭발` }, `💣×${bombs}`) : null,
+        h('div', { class: 'f-name' },
+          petrify > 0 && enemy.hp > 0 ? h('span', { class: 'tag tag-stone', title: `메두사의 시선: ${petrify}번의 답 동안 적이 공격하지 못한다`, 'aria-label': `석화 ${petrify}` }, '🗿', h('span', { class: 'hide-xs' }, ' 석화'), ` ${petrify}`) : null,
+          burn > 0 && enemy.hp > 0 ? h('span', { class: 'tag tag-burn', title: `프로메테우스의 불: 화상 ${burn}겹 — 답할 때마다 피해`, 'aria-label': `화상 ${burn}겹` }, `🔥${burn}`) : null,
+          bombs > 0 ? h('span', { class: 'tag tag-bomb', title: `설치된 폭탄 ${bombs}개 — 다음 정답 때 폭발` }, `💣×${bombs}`) : null,
           enemy.boss ? h('span', { class: 'tag tag-boss' }, 'BOSS') : null, enemy.name),
         bar(enemy.hp, enemy.maxHp, 'hp-enemy'),
         h('div', { class: 'f-stat' }, `공격 ${enemy.atk}`))),
@@ -140,7 +150,7 @@ export function render(root, state, actions) {
   if (locked) {
     const btn = h('button', { class: 'btn btn-primary btn-continue', onclick: actions.advance }, '보상 받기 ', h('kbd', {}, 'Enter'));
     feedback = h('section', { class: 'learn-line power-line', role: 'status' },
-      h('span', { class: 'ok' }, `✨ ${enemy.name} 처치!`), h('span', {}, '운명이 정해졌다.'), btn);
+      h('span', { class: 'ok' }, `✨ ${enemy.name} 처치!`), h('span', {}, KILL_LINE[ui.killBy] || KILL_LINE.fixed_fate), btn);
   } else if (fb && fb.correct) {
     feedback = h('div', { class: 'learn-line', role: 'status' },
       h('span', { class: 'ok' }, res.killed ? '✓ 처치!' : '✓ 정답'), ' ', solvedForm(item),
@@ -148,13 +158,18 @@ export function render(root, state, actions) {
   } else if (fb) {
     const btn = h('button', { class: 'btn btn-primary btn-continue', onclick: actions.advance }, '계속 ', h('kbd', {}, 'Enter'));
     const lines = [];
-    if (res.damageDealt > 0) lines.push(`반격으로 ${enemy.name}에게 ${res.damageDealt} 피해`);
+    const counter = res.damageDealt - (res.burn || 0) - (res.reflected || 0); // burn / reflect get their own lines
+    if (counter > 0) lines.push(`반격으로 ${enemy.name}에게 ${counter} 피해`);
     if (res.evaded || res.dodged) lines.push(`${enemy.name}의 공격을 피했다`);
     if (res.barrier) lines.push('마력 방벽이 공격을 막았다');
+    if (res.aegis) lines.push('아테나의 방패가 공격을 막았다');
+    if (res.petrified && !res.damageTaken && !res.killed) lines.push(`돌이 된 ${enemy.name}은(는) 공격하지 못했다`);
+    if (res.burn > 0) lines.push(`화상으로 ${res.burn} 피해`);
     if (res.damageTaken > 0) lines.push(`${enemy.name}에게 ${res.damageTaken} 피해를 입었다`);
     if (res.reflected > 0) lines.push(`${res.reflected} 피해를 되돌려줬다`);
     if (res.endured) lines.push('불사의 맹세로 버텼다');
     if (res.rewound) lines.push('시계바늘이 되감겼다');
+    if (res.hades) lines.push(`하데스의 계약으로 되살아났다 (최대 체력 ${fb.maxHpBefore || '?'} → ${player.maxHp})`);
     if (res.died) lines.push('쓰러졌다…');
     feedback = h('section', { class: 'fb-panel', role: 'alert' },
       h('div', { class: 'fb-title' }, fb.chosen === null ? '⏰ 시간 초과' : '✗ 오답'),
@@ -169,10 +184,10 @@ export function render(root, state, actions) {
 
   // ---- toolbar: powers, tools, equipment ----
   // Tapping an equipment / ability / passive power chip shows its description in one shared line.
-  const info = h('p', { class: 'equip-info', role: 'status', hidden: true });
-  const showInfo = (key, text) => () => {
+  const info = h('div', { class: 'equip-info', role: 'status', hidden: true });
+  const showInfo = (key, text, extra = null) => () => {
     if (info.dataset.key === key && !info.hidden) { info.hidden = true; return; }
-    info.dataset.key = key; info.textContent = text; info.hidden = false;
+    info.dataset.key = key; info.replaceChildren(h('span', {}, text), extra ? extra() : null); info.hidden = false;
   };
 
   const powers = (run.powers || []).map(getPower).filter(Boolean);
@@ -197,9 +212,13 @@ export function render(root, state, actions) {
   }
   const equipEls = SLOTS.map(s => {
     const it = equipId(run, s) ? getItem(equipId(run, s)) : null;
-    return h('button', { class: `equip-chip ${it ? '' : 'is-empty'} ${it && it.rarity === 'rare' ? 'rare' : ''}`, type: 'button',
-      onclick: showInfo(s, it ? `${KIND_ICON[s]} ${it.name} — ${it.desc}` : `${SLOT_NAME[s]} 칸이 비어 있다. 보상이나 상인에게서 얻을 수 있다.`) },
-    h('span', { class: 'eq-icon', 'aria-hidden': 'true' }, KIND_ICON[s]), h('span', { class: 'eq-name' }, it ? it.name : `${SLOT_NAME[s]} 없음`));
+    // The weapon chip carries its potential: grade colour + pill; the info line lists the 3 lines.
+    const pot = s === 'weapon' && it && weaponOf(run) ? weaponOf(run).potential : null;
+    const text = it ? `${KIND_ICON[s]} ${it.name} — ${it.desc}` : `${SLOT_NAME[s]} 칸이 비어 있다. 보상이나 상인에게서 얻을 수 있다.`;
+    return h('button', { class: `equip-chip ${it ? '' : 'is-empty'} ${it && it.rarity === 'rare' ? 'rare' : ''} ${pot ? `pot-chip g-${pot.grade}${isTripleResonance(pot) ? ' is-resonance' : ''}` : ''}`, type: 'button',
+      title: pot ? `${text} · ${potentialText(pot)}` : undefined, onclick: showInfo(s, text, pot ? () => potentialBlock(pot, { compact: true }) : null) },
+    h('span', { class: 'eq-icon', 'aria-hidden': 'true' }, KIND_ICON[s]), h('span', { class: 'eq-name' }, it ? it.name : `${SLOT_NAME[s]} 없음`),
+    pot ? gradePill(pot, 'is-mini') : null);
   });
   const abilityEls = (run.abilities || []).map(getItem).filter(Boolean).map(it =>
     h('button', { class: `equip-chip ${it.rarity === 'rare' ? 'rare' : ''}`, type: 'button', onclick: showInfo(it.id, `${KIND_ICON.ability} ${it.name} — ${it.desc}`) },

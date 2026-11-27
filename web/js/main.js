@@ -8,7 +8,8 @@ import { makeRng } from './rng.js';
 import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, hookItems, equipId, addItem, activatePower, SLOTS } from './run.js';
 import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
-import { getPower, POWER_CAP } from './powers.js';
+import { getPower, POWER_CAP, HERMES_FAST_MUL } from './powers.js';
+import { awaken as awakenWeapon, canAwaken, rollPotential, sanitizePotential, GRADES } from './potential.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs, answerFrac } from './qtimer.js';
@@ -27,10 +28,13 @@ import * as metaShop from './ui/meta_shop.js';
 import * as sprites from './ui/sprites.js';
 import * as merchant from './ui/merchant.js';
 import * as slots from './ui/slots.js';
+import * as awakenScreen from './ui/awaken.js';
 import { rewardBlock, replacedBy } from './ui/reward.js';
 import { spinLocked, SPIN_LOCK_MS } from './ui/slots.js';
+import { AWAKEN_LOCK_MS, awakenLocked } from './ui/awaken.js';
+import { pandoraText } from './fx.js';
 
-const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites, merchant, slots };
+const SCREENS = { title, placement, select, battle, reward, result, credits, meta_shop: metaShop, sprites, merchant, slots, awaken: awakenScreen };
 const root = document.getElementById('app');
 const DEBUG = new URLSearchParams(location.search).get('debug');
 
@@ -45,6 +49,7 @@ const state = {
   confirmNew: false,
   confirmPick: null,  // {screen, id}: an equipment replacement waiting for its second tap (reward / merchant)
   slot: null,         // slot screen transient: {animating, id}
+  awk: null,          // awaken screen transient: {animating, id, lockUntil}
   shopToast: null,
 };
 
@@ -213,11 +218,14 @@ function onAnswer(idx) {
   clearTimers();
   const item = itemById(q.itemId, run0.zone);
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
+  const frac = idx === null ? undefined : answerFrac(state.ui, Date.now());
   const r = answer(run0.battle, idx, {
     item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
-    ownedItems: hookItems(run0), powerUses: run0.powerUses,
-    answerFrac: idx === null ? undefined : answerFrac(state.ui, Date.now()),
+    ownedItems: hookItems(run0), powerUses: run0.powerUses, answerFrac: frac,
   });
+  // hermes_wings' quick bonus (same rule as its damageMul hook), shown as "질풍!"
+  const fast = r.result.correct && (run0.powers || []).includes('hermes_wings') && HERMES_FAST_MUL > 1 && Number.isFinite(frac) && frac <= 0.5;
+  const maxHpBefore = run0.battle.player.maxHp;
   const run = onAnswered(run0, r, item);
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);
   state.run = run;
@@ -229,10 +237,10 @@ function onAnswer(idx) {
   const autoMs = feedbackDelayMs(r.result, idx);
   state.ui = {
     ...withoutBossIntro(state.ui), phase: 'feedback', toast: null, autoMs, autoPaused: false,
-    feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level },
+    feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level, maxHpBefore },
   };
   render();
-  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level, run0.powers || []);
+  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level, run0.powers || [], { fast, maxHpBefore, maxHpAfter: r.battle.player.maxHp });
   if (autoMs !== null) {
     if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
     else later(advance, autoMs);
@@ -241,14 +249,14 @@ function onAnswer(idx) {
 
 // Effects are visual only and finish inside the auto-advance window (0.8 s, 1.1 s on a kill).
 const arena = () => root.querySelector('.arena');
-function playAnswerFx(res, combo, levelUp, level, powers) {
+function playAnswerFx(res, combo, levelUp, level, powers, extra = {}) {
   const stage = arena();
   if (!stage) return;
   if (res.correct) fx.playCorrect(stage, { damage: res.damageDealt, combo, killed: res.killed });
   else fx.playWrong(stage, { damage: res.damageTaken, dealt: res.damageDealt, killed: res.killed });
   if (levelUp) fx.playLevelUp(stage, level);
   if (res.revived) fx.playRevive(stage);
-  fx.playAnswerExtras(stage, res, { powers });
+  fx.playAnswerExtras(stage, res, { powers, ...extra });
 }
 
 // Active power: resolved and saved first, then shown (spirit + effect). run.lastPower is read once and cleared.
@@ -261,19 +269,20 @@ function usePower(id) {
   state.run = { ...next, lastPower: null };
   persistRun();
   const p = getPower(id);
-  if (lp.killed) { // fixed_fate: the enemy is gone, rewards are rolled; show the strike, then the reward screen
+  const show = { name: p.name, damage: lp.damage, killed: !!lp.killed, outcome: lp.outcome || null, amount: lp.amount || 0 };
+  if (lp.killed) { // fixed_fate / poseidon_wave / pandora_box: the enemy is gone, rewards are rolled; show the strike, then the reward screen
     clearTimers();
-    state.ui = { ...withoutBossIntro(state.ui), phase: 'powerkill', toast: `✨ ${p.name} — 처치!`, fxToast: true, noTimer: false };
+    state.ui = { ...withoutBossIntro(state.ui), phase: 'powerkill', toast: `✨ ${p.name} — 처치!`, fxToast: true, noTimer: false, killBy: id };
     render();
-    fx.playPower(arena(), id, { name: p.name, damage: lp.damage, killed: true });
+    fx.playPower(arena(), id, show);
     later(() => { if (state.screen === 'battle' && state.ui.phase === 'powerkill') go('reward'); }, 1100);
     return;
   }
   if (timerStopped() && !state.ui.noTimer) { clearTimers(); state.ui = { ...state.ui, noTimer: true, paused: false }; }
-  state.ui.toast = `✨ 권능 발동 — ${p.name}`;
+  state.ui.toast = id === 'pandora_box' ? `📦 ${p.name} — ${pandoraText(show)}` : `✨ 권능 발동 — ${p.name}`;
   state.ui.fxToast = true;
   render();
-  fx.playPower(arena(), id, { name: p.name, damage: lp.damage, killed: false });
+  fx.playPower(arena(), id, show);
 }
 
 function advance() {
@@ -473,7 +482,25 @@ const actions = {
   openSlots() { if (state.run && state.run.status === 'merchant') { state.slot = null; go('slots'); } },
   closeSlots() { state.slot = null; if (state.run && state.run.status === 'merchant') go('merchant'); },
   // ⏸ 나가기 on the merchant / slot screens: the run (incl. a spin's result) is already saved; 이어하기 returns here.
-  leaveToTitle() { state.slot = null; state.confirmPick = null; go('title'); },
+  leaveToTitle() { state.slot = null; state.awk = null; state.confirmPick = null; go('title'); },
+  // ---- awakening stone: resolved and saved first (potential.awaken), then animated from merchant.lastAwaken ----
+  openAwaken() { if (state.run && state.run.status === 'merchant') { state.awk = null; go('awaken'); } },
+  closeAwaken() { state.awk = null; if (state.run && state.run.status === 'merchant') go('merchant'); },
+  awaken() {
+    const run = state.run;
+    if (!run || run.status !== 'merchant' || state.screen !== 'awaken' || awakenLocked(state.awk, Date.now()) || canAwaken(run) !== null) return;
+    const next = awakenWeapon(run);
+    if (next === run) return;
+    state.run = next;
+    persistRun(); // the new potential and the price are stored before anything moves
+    state.awk = { animating: !fx.prefersReducedMotion(), id: Date.now(), lockUntil: Date.now() + AWAKEN_LOCK_MS };
+    render();
+  },
+  awakenDone(id) {
+    if (!state.awk || (id !== undefined && state.awk.id !== id)) return;
+    state.awk = { ...state.awk, animating: false };
+    if (state.screen === 'awaken') render();
+  },
   spin(fraction) {
     const run = state.run;
     if (!run || run.status !== 'merchant' || state.screen !== 'slots' || spinLocked(state.slot, Date.now())) return;
@@ -503,6 +530,11 @@ const actions = {
 };
 
 // ---------- debug fixtures (never persisted) ----------
+// A fixed potential of `grade` (seeded roll), or the triple resonance (3 legendary attack lines).
+function debugPotential(grade, resonance = false, seed = 7) {
+  if (resonance) return sanitizePotential({ grade: 'legendary', lines: [0, 1, 2].map(() => ({ type: 'atk_pct', grade: 'legendary' })) });
+  return rollPotential(makeRng(seed), grade);
+}
 async function debugBoot(screen) {
   const p = new URLSearchParams(location.search);
   const zone = Math.max(0, Math.min(7, Number(p.get('zone') ?? 6) || 0));
@@ -514,6 +546,8 @@ async function debugBoot(screen) {
     for (const id of ['iron_sword', 'potion', 'eraser', 'hourglass', 'leather_armor', 'lucky_coin']) r = addItem(r, id);
     // &power=<id>[,<id>]: owned powers, ready to use
     for (const id of (p.get('power') || '').split(',').filter(Boolean)) r = addItem(r, id);
+    // &potential=<grade>: the equipped weapon carries a potential of that grade (&res=1: triple resonance)
+    if (GRADES.includes(p.get('potential'))) r = addItem(r, 'iron_sword', debugPotential(p.get('potential'), p.get('res') === '1'));
     return r;
   };
   // A run standing at the merchant after floor B.merchantFloor (the real reward -> merchant path).
@@ -523,7 +557,36 @@ async function debugBoot(screen) {
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
   if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6 }; return go('select'); }
-  if (screen === 'merchant') { state.run = await mkMerchantRun(); return go('merchant'); }
+  if (screen === 'merchant') {
+    let r = await mkMerchantRun();
+    // &potential=<grade>: the equipped weapon (mkRun) and the first weapon in stock carry a potential of that grade
+    if (GRADES.includes(p.get('potential'))) {
+      const wid = r.merchant.stock.find(id => getItem(id).kind === 'weapon') || 'reading_blade';
+      const stock = r.merchant.stock.includes(wid) ? r.merchant.stock : [wid, ...r.merchant.stock.slice(1)];
+      r = { ...r, merchant: { ...r.merchant, stock, stockPotentials: { [wid]: debugPotential(p.get('potential'), false, 9) } } };
+    }
+    state.run = r;
+    return go('merchant');
+  }
+  if (screen === 'awaken') {
+    // A merchant run with an epic weapon; &result=gradeup|resonance|plain shows that stored last result,
+    // &anim=1 replays its animation (&motion=reduce: reduced motion). Nothing is rolled or saved.
+    let r = await mkMerchantRun();
+    if (!p.get('gold')) r = { ...r, gold: 500 };
+    const before = debugPotential('epic');
+    const result = p.get('result');
+    let after = before, la = null;
+    if (result === 'gradeup') after = debugPotential('unique', false, 12);
+    else if (result === 'resonance') after = debugPotential('legendary', true);
+    else if (result === 'plain') after = debugPotential('epic', false, 21);
+    if (result) la = { before: result === 'resonance' ? debugPotential('unique', false, 5) : before, after, gradeUp: result !== 'plain', resonance: result === 'resonance' };
+    r = addItem(r, 'iron_sword', after);
+    r = { ...r, merchant: { ...r.merchant, lastAwaken: la, awakenCount: la ? 1 : 0 } };
+    state.run = r;
+    if (p.get('motion') === 'reduce') fx.setReducedMotion(true);
+    state.awk = la && p.get('anim') ? { animating: !fx.prefersReducedMotion(), id: Date.now(), lockUntil: Date.now() + AWAKEN_LOCK_MS } : null;
+    return go('awaken');
+  }
   if (screen === 'slots') {
     // &spin=<sym,sym,sym> shows that result as the last spin (a jackpot grants a power like a real spin would).
     let r = await mkMerchantRun();
@@ -549,15 +612,29 @@ async function debugBoot(screen) {
   r = nextQuestion(r, zd, {});
   if (screen === 'battle') {
     r = { ...r, battle: { ...r.battle, combo: 4, enemy: { ...r.battle.enemy, hp: Math.ceil(r.battle.enemy.maxHp * 0.55) } } };
+    // Greek passives are staged so one &fb answer shows them: aegis blocks the next hit, 2 burn stacks,
+    // hades_pact with &fb=wrong falls at 1 HP (&petrify=<n>: the enemy starts petrified).
+    const owns = (id) => (r.powers || []).includes(id);
+    if (owns('athena_aegis')) r = { ...r, battle: { ...r.battle, aegisHits: 2 } };
+    if (owns('prometheus_fire')) r = { ...r, battle: { ...r.battle, burnStacks: 2 } };
+    if (p.get('petrify')) r = { ...r, battle: { ...r.battle, petrifyTurns: Number(p.get('petrify')) || 0 } };
+    if (owns('hades_pact') && (p.get('fb') === 'wrong' || p.get('fb') === 'timeout')) {
+      r = { ...r, battle: { ...r.battle, player: { ...r.battle.player, hp: 1 } } };
+    }
+    // &outcome=<kill|heal|gold|curse> with &use=pandora_box: pick a run rng state that rolls that outcome
+    if (p.get('outcome') && owns('pandora_box')) {
+      for (let s = 1; s < 500; s++) {
+        const t = activatePower({ ...r, rngState: s }, 'pandora_box');
+        if (t.lastPower && t.lastPower.outcome === p.get('outcome')) { r = { ...r, rngState: s }; break; }
+      }
+    }
     if (p.get('fx')) return debugFx(p.get('fx'), r, zd, p);
     state.run = r;
     askQuestion();
-    // &use=<power id> activates it once (&hold=1 keeps the effect nodes, &motion=reduce shows them still)
-    if (p.get('use')) {
-      if (p.get('motion') === 'reduce') fx.setReducedMotion(true);
-      if (p.get('hold')) fx.setScheduler({ set: () => 0, clear: () => {} });
-      usePower(p.get('use'));
-    }
+    // &use=<power id> activates it once; &hold=1 keeps the effect nodes (of &use and &fb), &motion=reduce shows them still
+    if (p.get('motion') === 'reduce') fx.setReducedMotion(true);
+    if (p.get('hold')) fx.setScheduler({ set: () => 0, clear: () => {} });
+    if (p.get('use')) usePower(p.get('use'));
     const fb = p.get('fb');
     if (fb) {
       const q = state.run.battle.question;
@@ -568,6 +645,12 @@ async function debugBoot(screen) {
   if (screen === 'reward') {
     state.run = afterBattle(r, true);
     // &legendary=<id>: the first card becomes that power (default thousand_fists); &confirm=1 pre-taps a slot card
+    // &potential=<grade>: the first card becomes a weapon carrying that potential (&res=1: triple resonance)
+    if (GRADES.includes(p.get('potential'))) {
+      const wid = 'reading_blade';
+      state.run = { ...state.run, pendingRewards: [wid, ...state.run.pendingRewards.filter(x => x !== wid).slice(0, 2)],
+        pendingPotentials: { [wid]: debugPotential(p.get('potential'), p.get('res') === '1', 8) } };
+    }
     if (p.get('legendary') !== null) {
       const id = getPower(p.get('legendary')) ? p.get('legendary') : 'thousand_fists';
       state.run = { ...state.run, pendingRewards: [id, 'chain_armor', ...state.run.pendingRewards.filter(x => x !== id && x !== 'chain_armor').slice(0, 1)] };
