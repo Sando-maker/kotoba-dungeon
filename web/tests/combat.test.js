@@ -269,6 +269,13 @@ test('rogue: first wrong/timeout of a battle is dodged, the second hurts; new ba
   assertEq(answer(withQ(startBattle(mkPlayer(), mkEnemy())), 1, ctx).result.dodged, true);
   assertEq(answer(fresh(), 1, mkCtx()).result.dodged, false);
 });
+test('rogue dodge is only spent when the hit would deal damage (like the mage barrier)', () => {
+  const ctx = mkCtx({ character: CHARACTERS.rogue, ownedItems: [getItem('chain_armor')] });
+  const r1 = answer(fresh(undefined, { atk: 3 }), 1, ctx); // 3 - 4 armor -> 0 damage
+  assertEq(r1.result.dodged, false); assertEq(r1.result.damageTaken, 0); assertEq(r1.battle.dodgeUsed, false);
+  const r2 = answer(withQ({ ...r1.battle, enemy: { ...r1.battle.enemy, atk: 11 } }), 1, ctx);
+  assertEq(r2.result.dodged, true, 'still available for the first real hit'); assertEq(r2.battle.player.hp, 100);
+});
 test('archer: first question of a battle x2 only if correct; later questions normal', () => {
   const ctx = mkCtx({ character: CHARACTERS.archer });
   const r1 = answer(fresh(), 0, ctx);

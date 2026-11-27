@@ -140,7 +140,7 @@ export function answer(battle, choiceIndex, ctx) {
     if (enemy.hp > 0 && fx.erased) {
       result.evaded = true;
       log.push(`${enemy.name}의 공격을 피했다`);
-    } else if (enemy.hp > 0 && character.firstWrongDodge && !dodgeUsed) {
+    } else if (enemy.hp > 0 && rawTaken > 0 && character.firstWrongDodge && !dodgeUsed) {
       dodgeUsed = true;
       result.dodged = true;
       log.push(`날렵하게 ${enemy.name}의 공격을 피했다`);
