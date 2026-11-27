@@ -33,8 +33,8 @@ const runAnswer = (run, idx) => {
 // ---------- catalog ----------
 test('powers: 10 original powers with fixed ids, kind/rarity/uses shape, in ITEMS', () => {
   const want = {
-    still_world: ['영겁의 정적', true, 'battle', 1], erased_seconds: ['공백의 순간', true, 'battle', 1],
-    rewind_hand: ['되감는 시계바늘', false, 'run', 1], golden_guardian: ['황금 정령', false, null, null],
+    eternal_hush: ['영겁의 정적', true, 'battle', 1], void_moment: ['공백의 순간', true, 'battle', 1],
+    rewind_hand: ['되감는 시계바늘', false, 'run', 1], golden_spirit: ['황금 정령', false, null, null],
     thousand_fists: ['천 개의 주먹', false, null, null], clear_sight: ['투시의 눈', true, 'battle', 1],
     mirror_knight: ['거울 기사', false, null, null], fuse_spirit: ['시한폭탄 정령', false, null, null],
     fixed_fate: ['운명 고정', true, 'run', 1], undying_oath: ['불사의 맹세', false, 'battle', 1],
@@ -52,41 +52,41 @@ test('powers: 10 original powers with fixed ids, kind/rarity/uses shape, in ITEM
   assertEq(JSON.parse(JSON.stringify(POWERS.map(p => p.id))).length, 10);
 });
 test('powerUsesLeft: limited vs unlimited', () => {
-  assertEq(powerUsesLeft('still_world', {}), 1);
-  assertEq(powerUsesLeft('still_world', { still_world: 1 }), 0);
-  assertEq(powerUsesLeft('golden_guardian', { golden_guardian: 5 }), Infinity);
+  assertEq(powerUsesLeft('eternal_hush', {}), 1);
+  assertEq(powerUsesLeft('eternal_hush', { eternal_hush: 1 }), 0);
+  assertEq(powerUsesLeft('golden_spirit', { golden_spirit: 5 }), Infinity);
   assertEq(powerUsesLeft('nope', {}), 0);
 });
 
 // ---------- activation rules ----------
 test('activatePower rejects (identity): not owned, passive, outside battle, no question, no uses', () => {
-  const r = battleRun(['still_world', 'mirror_knight']);
+  const r = battleRun(['eternal_hush', 'mirror_knight']);
   assert(activatePower(r, 'clear_sight') === r, 'not owned');
   assert(activatePower(r, 'mirror_knight') === r, 'passive');
   assert(activatePower(r, 'nope') === r, 'unknown');
   const noQ = { ...r, battle: { ...r.battle, question: null } };
-  assert(activatePower(noQ, 'still_world') === noQ, 'no question');
+  assert(activatePower(noQ, 'eternal_hush') === noQ, 'no question');
   const reward = { ...r, status: 'reward' };
-  assert(activatePower(reward, 'still_world') === reward, 'not battle status');
+  assert(activatePower(reward, 'eternal_hush') === reward, 'not battle status');
   const noBattle = { ...r, battle: null };
-  assert(activatePower(noBattle, 'still_world') === noBattle, 'no battle');
-  const used = activatePower(r, 'still_world');
+  assert(activatePower(noBattle, 'eternal_hush') === noBattle, 'no battle');
+  const used = activatePower(r, 'eternal_hush');
   assert(used !== r);
-  assertEq(used.powerUses.still_world, 1);
-  assert(activatePower(used, 'still_world') === used, 'no uses left');
+  assertEq(used.powerUses.eternal_hush, 1);
+  assert(activatePower(used, 'eternal_hush') === used, 'no uses left');
 });
 test('battle-scoped uses reset on startFloor, run-scoped persist', () => {
-  let r = battleRun(['still_world', 'fixed_fate']);
-  r = { ...r, powerUses: { still_world: 1, undying_oath: 1, rewind_hand: 1, fixed_fate: 1, clear_sight: 1, erased_seconds: 1 } };
+  let r = battleRun(['eternal_hush', 'fixed_fate']);
+  r = { ...r, powerUses: { eternal_hush: 1, undying_oath: 1, rewind_hand: 1, fixed_fate: 1, clear_sight: 1, void_moment: 1 } };
   const n = startFloor(r);
   assertEq(n.powerUses, { rewind_hand: 1, fixed_fate: 1 });
   assertEq(n.battle.powerFx, {}); assertEq(n.battle.bombs, 0); assertEq(n.battle.startHp, n.player.hp);
 });
 
-// ---------- 1 still_world ----------
-test('still_world: freezes timer flag, next correct hits twice (2nd with its own combo), consumed once', () => {
-  let r = activatePower(battleRun(['still_world']), 'still_world');
-  assertEq(r.battle.powerFx, { stillWorld: true, noTimer: true });
+// ---------- 1 eternal_hush ----------
+test('eternal_hush: freezes timer flag, next correct hits twice (2nd with its own combo), consumed once', () => {
+  let r = activatePower(battleRun(['eternal_hush']), 'eternal_hush');
+  assertEq(r.battle.powerFx, { hush: true, noTimer: true });
   const before = r.battle.enemy.hp;
   const atk = r.battle.player.atk;
   const { res, run } = runAnswer(r, 0);
@@ -97,26 +97,26 @@ test('still_world: freezes timer flag, next correct hits twice (2nd with its own
   const again = runAnswer({ ...run, battle: withQ(run.battle) }, 0);
   assertEq(again.res.result.hits.length, 1);
 });
-test('still_world: a wrong/timeout answer consumes it without a double attack', () => {
-  const b = fresh({}, {}, { powerFx: { stillWorld: true, noTimer: true } });
-  const w = answer(b, null, mkCtx({ ownedItems: P('still_world') }));
+test('eternal_hush: a wrong/timeout answer consumes it without a double attack', () => {
+  const b = fresh({}, {}, { powerFx: { hush: true, noTimer: true } });
+  const w = answer(b, null, mkCtx({ ownedItems: P('eternal_hush') }));
   assertEq(w.result.damageDealt, 0); assertEq(w.result.damageTaken, 7); assertEq(w.battle.powerFx, {});
-  const c = answer(withQ(w.battle), 0, mkCtx({ ownedItems: P('still_world') }));
+  const c = answer(withQ(w.battle), 0, mkCtx({ ownedItems: P('eternal_hush') }));
   assertEq(c.result.damageDealt, 10); assertEq(c.result.hits, [10]);
 });
 
-// ---------- 2 erased_seconds ----------
-test('erased_seconds: wrong answer still attacks, enemy attack evaded, combo kept; consumed', () => {
-  const r = activatePower(battleRun(['erased_seconds']), 'erased_seconds');
+// ---------- 2 void_moment ----------
+test('void_moment: wrong answer still attacks, enemy attack evaded, combo kept; consumed', () => {
+  const r = activatePower(battleRun(['void_moment']), 'void_moment');
   assertEq(r.battle.powerFx, { erased: true });
   const b = { ...r.battle, combo: 3, player: mkPlayer(), enemy: mkEnemy() };
-  const w = answer(b, 2, mkCtx({ ownedItems: P('erased_seconds') }));
+  const w = answer(b, 2, mkCtx({ ownedItems: P('void_moment') }));
   assertEq(w.result.correct, false); assertEq(w.result.damageDealt, 13); assertEq(w.result.damageTaken, 0);
   assertEq(w.result.evaded, true); assertEq(w.battle.player.hp, 100); assertEq(w.battle.combo, 3);
   assertEq(w.battle.powerFx, {});
-  const t = answer(fresh({}, {}, { powerFx: { erased: true } }), null, mkCtx({ ownedItems: P('erased_seconds') }));
+  const t = answer(fresh({}, {}, { powerFx: { erased: true } }), null, mkCtx({ ownedItems: P('void_moment') }));
   assertEq(t.result.damageDealt, 10); assertEq(t.result.damageTaken, 0);
-  const next = answer(withQ(w.battle), 2, mkCtx({ ownedItems: P('erased_seconds') }));
+  const next = answer(withQ(w.battle), 2, mkCtx({ ownedItems: P('void_moment') }));
   assertEq(next.result.damageTaken, 7); assertEq(next.result.damageDealt, 0);
   const c = answer(fresh({}, {}, { powerFx: { erased: true } }), 0, mkCtx());
   assertEq(c.result.correct, true); assertEq(c.battle.combo, 1); assertEq(c.result.damageDealt, 10);
@@ -144,10 +144,10 @@ test('rewind_hand via run: powerUses persists across floors', () => {
   assertEq(startFloor(run).powerUses.rewind_hand, 1);
 });
 
-// ---------- 4 golden_guardian ----------
-test('golden_guardian: gold x2 and slot pair payout x1.5 (rtp table unchanged)', () => {
+// ---------- 4 golden_spirit ----------
+test('golden_spirit: gold x2 and slot pair payout x1.5 (rtp table unchanged)', () => {
   const base = battleRun([]);
-  const gg = battleRun(['golden_guardian']);
+  const gg = battleRun(['golden_spirit']);
   assertEq(killGold(gg), Math.round(killGold(base) * 2));
   assertEq(evaluate(['cherry', 'cherry', 'bell'], 1.5), { kind: 'pair', mul: PAYOUTS.pair.cherry * 1.5 });
   assertEq(evaluate(['seven', 'seven', 'seven'], 1.5).mul, 20);
@@ -161,7 +161,7 @@ test('golden_guardian: gold x2 and slot pair payout x1.5 (rtp table unchanged)',
   for (let s = 1; s < 5000; s++) { const t = spin({ ...m, rngState: s }, 0.5); if (evaluate(t.merchant.lastSpin.reels).kind === 'pair') { seed = s; break; } }
   assert(seed, 'pair seed');
   const plain = spin({ ...m, rngState: seed }, 0.5);
-  const lucky = spin({ ...addItem(m, 'golden_guardian'), rngState: seed }, 0.5);
+  const lucky = spin({ ...addItem(m, 'golden_spirit'), rngState: seed }, 0.5);
   const mul = evaluate(plain.merchant.lastSpin.reels).mul;
   assertEq(plain.merchant.lastSpin.payout, Math.floor(50 * mul));
   assertEq(lucky.merchant.lastSpin.payout, Math.floor(50 * mul * 1.5));
@@ -277,7 +277,7 @@ test('undying_oath via run: spent this battle, back on the next floor', () => {
 
 // ---------- death/kill ordering ----------
 test('enemy dies first: a reflect kill beats nothing, a killing hit never triggers death powers', () => {
-  const own = P('undying_oath', 'erased_seconds');
+  const own = P('undying_oath', 'void_moment');
   const b = fresh({ hp: 5 }, { hp: 5 }, { powerFx: { erased: true } });
   const r = answer(b, 1, mkCtx({ ownedItems: own }));
   assertEq(r.result.killed, true); assertEq(r.result.damageTaken, 0); assertEq(r.result.powersUsed, []);
@@ -285,27 +285,27 @@ test('enemy dies first: a reflect kill beats nothing, a killing hit never trigge
 
 // ---------- persistence ----------
 test('power state survives JSON + migrateRun; unknown/garbage powerUses dropped', () => {
-  const r = activatePower(battleRun(['still_world', 'fuse_spirit']), 'still_world');
+  const r = activatePower(battleRun(['eternal_hush', 'fuse_spirit']), 'eternal_hush');
   const m = migrateRun(JSON.parse(JSON.stringify(r)));
-  assertEq(m.powers, ['still_world', 'fuse_spirit']); assertEq(m.powerUses, { still_world: 1 });
+  assertEq(m.powers, ['eternal_hush', 'fuse_spirit']); assertEq(m.powerUses, { eternal_hush: 1 });
   assertEq(m.battle.powerFx, r.battle.powerFx);
-  const bad = migrateRun({ ...r, powerUses: { still_world: 1, nope: 3, fixed_fate: -1, clear_sight: 'x', rewind_hand: 1.5 } });
-  assertEq(bad.powerUses, { still_world: 1 });
+  const bad = migrateRun({ ...r, powerUses: { eternal_hush: 1, nope: 3, fixed_fate: -1, clear_sight: 'x', rewind_hand: 1.5 } });
+  assertEq(bad.powerUses, { eternal_hush: 1 });
 });
 test('migrateRun power cap with real power ids', () => {
   const r = newRun('adventurer', 0, defaultMeta(), 1);
-  const m = migrateRun({ ...r, powers: ['still_world', 'nope', 'still_world', 'mirror_knight', 'fixed_fate', 'potion'] });
-  assertEq(m.powers, ['still_world', 'mirror_knight']);
+  const m = migrateRun({ ...r, powers: ['eternal_hush', 'nope', 'eternal_hush', 'mirror_knight', 'fixed_fate', 'potion'] });
+  assertEq(m.powers, ['eternal_hush', 'mirror_knight']);
   assertEq(migrateRun(m), m);
 });
 test('addItem: power cap 2 with real powers', () => {
   let r = newRun('adventurer', 0, defaultMeta(), 1);
-  for (const id of ['still_world', 'still_world', 'mirror_knight', 'fixed_fate']) r = addItem(r, id);
-  assertEq(r.powers, ['still_world', 'mirror_knight']);
+  for (const id of ['eternal_hush', 'eternal_hush', 'mirror_knight', 'fixed_fate']) r = addItem(r, id);
+  assertEq(r.powers, ['eternal_hush', 'mirror_knight']);
 });
 test('old battle without power fields still answers fine', () => {
   const b = withQ({ player: mkPlayer(), enemy: mkEnemy(), combo: 0, question: null, log: [] });
-  const r = answer(b, 0, { item: q, character: CHARACTERS.adventurer, ownedItems: P('thousand_fists', 'fuse_spirit', 'still_world') });
+  const r = answer(b, 0, { item: q, character: CHARACTERS.adventurer, ownedItems: P('thousand_fists', 'fuse_spirit', 'eternal_hush') });
   assertEq(r.result.damageDealt, 10);
 });
 
@@ -323,12 +323,12 @@ test('rollRewards: each card becomes an unowned power with p=2.5% (boss 5%), non
   };
   const p = count(false, [], 20000);
   assert(Math.abs(p - 0.025) < 0.004, `normal ${p}`);
-  const pb = count(true, ['still_world'], 20000);
+  const pb = count(true, ['eternal_hush'], 20000);
   assert(Math.abs(pb - 0.05) < 0.006, `boss ${pb}`);
-  assertEq(count(true, ['still_world', 'mirror_knight'], 3000), 0);
+  assertEq(count(true, ['eternal_hush', 'mirror_knight'], 3000), 0);
 });
 test('afterBattle: power cards follow the cap (2 powers -> never)', () => {
-  let r = battleRun(['still_world', 'mirror_knight'], { floor: 5 });
+  let r = battleRun(['eternal_hush', 'mirror_knight'], { floor: 5 });
   for (let s = 1; s < 400; s++) {
     const out = afterBattle({ ...r, rngState: s }, true);
     assert(out.pendingRewards.every(id => getItem(id).kind !== 'power'), 'no power at cap');
@@ -355,8 +355,8 @@ test('slots: guardian triple grants a real unowned power (payout 0); at cap pays
   assert(pw && getItem(pw).kind === 'power' && pw !== 'mirror_knight', 'real power ' + pw);
   assertEq(r.merchant.lastSpin.payout, 0); assertEq(r.gold, 50);
   assertEq(r.powers, ['mirror_knight', pw]);
-  const full = spin({ ...base, powers: ['mirror_knight', 'still_world'], rngState: seed }, 0.5);
-  assertEq(full.merchant.lastSpin.power, null); assertEq(full.gold, 1550); assertEq(full.powers, ['mirror_knight', 'still_world']);
+  const full = spin({ ...base, powers: ['mirror_knight', 'eternal_hush'], rngState: seed }, 0.5);
+  assertEq(full.merchant.lastSpin.power, null); assertEq(full.gold, 1550); assertEq(full.powers, ['mirror_knight', 'eternal_hush']);
 });
 test('pickPowerId returns real unowned powers', () => {
   const owned = POWERS.slice(0, 9).map(p => p.id);

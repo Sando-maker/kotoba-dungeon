@@ -113,6 +113,9 @@ export function withRng(run, fn) {
   return { ...out, rngState: rng.state() };
 }
 
+// Per-zone character charges (mage barrier, rogue dodge): full on a new run and on entering the next zone.
+export const zoneCharges = (ch) => ({ barriersLeft: ch.barriersPerZone || 0, dodgesLeft: ch.dodgesPerZone || 0 });
+
 export function newRun(characterId, startZone, meta, seed) {
   const ch = CHARACTERS[characterId];
   const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
@@ -121,7 +124,7 @@ export function newRun(characterId, startZone, meta, seed) {
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
     character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
-    player: { hp: maxHp, maxHp, atk: B.baseAtk + (level - 1) * B.atkPerLevel + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor },
+    player: { hp: maxHp, maxHp, atk: B.baseAtk + (level - 1) * B.atkPerLevel + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
@@ -209,7 +212,7 @@ export function chooseReward(run, itemId) {
   if (run.floor === B.merchantFloor) return openMerchant(r);
   if (run.floor < B.floorsPerZone) return { ...r, floor: run.floor + 1 };
   if (run.zone >= 7) return { ...r, status: 'cleared' };
-  return { ...r, zone: run.zone + 1, floor: 1 };
+  return { ...r, zone: run.zone + 1, floor: 1, player: { ...r.player, ...zoneCharges(ch) } };
 }
 
 // Merchant visit after floor B.merchantFloor (floor stays until shop.leaveMerchant): stock rolled now and saved,
@@ -227,7 +230,7 @@ const spendPowers = (uses, ids) => ids.reduce((u, id) => ({ ...u, [id]: (Number.
 
 // Use an owned active power (powers.js). Allowed only in a live battle (status 'battle', enemy alive) with a question
 // on screen (fixed_fate needs no question) and uses left; otherwise the same run is returned (identity).
-// Effects: still_world -> powerFx {stillWorld, noTimer}; erased_seconds -> powerFx {erased}; clear_sight -> 2 wrong
+// Effects: eternal_hush -> powerFx {hush, noTimer}; void_moment -> powerFx {erased}; clear_sight -> 2 wrong
 // choices removed now + powerFx {noTimer}; fixed_fate -> normal enemy killed (normal kill flow: gold, afterBattle
 // rewards, plus B.expPerCorrect(zone) EXP) or boss hp −round(50% maxHp) (killed the same way if that empties it).
 // run.lastPower = {id, damage, killed} describes the activation for the UI (damage/killed only matter for fixed_fate).
@@ -239,8 +242,8 @@ export function activatePower(run, id) {
   if (id !== 'fixed_fate' && !b.question) return run;
   const spent = { ...run, powerUses: spendPowers(run.powerUses, [id]), lastPower: { id, damage: 0, killed: false } };
   const fx = { ...(b.powerFx || {}) };
-  if (id === 'still_world') return { ...spent, battle: { ...b, powerFx: { ...fx, stillWorld: true, noTimer: true } } };
-  if (id === 'erased_seconds') return { ...spent, battle: { ...b, powerFx: { ...fx, erased: true } } };
+  if (id === 'eternal_hush') return { ...spent, battle: { ...b, powerFx: { ...fx, hush: true, noTimer: true } } };
+  if (id === 'void_moment') return { ...spent, battle: { ...b, powerFx: { ...fx, erased: true } } };
   if (id === 'clear_sight') {
     const out = withRng(spent, (rng) => ({ battle: removeWrongChoices(b, 2, rng) }));
     return { ...spent, ...out, battle: { ...out.battle, powerFx: { ...fx, noTimer: true } } };

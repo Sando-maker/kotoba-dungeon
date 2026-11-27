@@ -70,8 +70,9 @@ export const ITEMS = [
   { id: 'thorn_armor', kind: 'ability', rarity: 'common', name: '가시 갑옷', desc: '오답일 때 적에게 3 데미지를 준다.', hooks: { onWrong: () => ({ damage: 3 }) } },
 
   // ---- armor (one slot) ----
-  { id: 'leather_armor', kind: 'armor', rarity: 'common', name: '가죽 갑옷', desc: '받는 피해 −2.', hooks: { damageTakenFlat: () => 2 } },
-  { id: 'chain_armor', kind: 'armor', rarity: 'common', name: '사슬 갑옷', desc: '받는 피해 −4.', hooks: { damageTakenFlat: () => 4 } },
+  // Percentages only: enemy atk scales with the zone, so a flat −N would erase zone-0 hits and fade later.
+  { id: 'leather_armor', kind: 'armor', rarity: 'common', name: '가죽 갑옷', desc: '받는 피해 −8%.', hooks: { damageTakenMul: () => 0.92 } },
+  { id: 'chain_armor', kind: 'armor', rarity: 'common', name: '사슬 갑옷', desc: '받는 피해 −15%.', hooks: { damageTakenMul: () => 0.85 } },
   { id: 'padded_vest', kind: 'armor', rarity: 'common', name: '누비 조끼', desc: '받는 피해 −10%.', hooks: { damageTakenMul: () => 0.9 } },
   { id: 'spike_plate', kind: 'armor', rarity: 'common', name: '가시 판금 갑옷', desc: '받은 피해의 30%를 적에게 되돌려준다.', hooks: { reflect: () => 0.3 } },
   { id: 'guardian_robe', kind: 'armor', rarity: 'common', name: '수호의 로브', desc: '시간 초과로 받는 피해가 절반이 된다.', hooks: { damageTakenMul: (c) => (c.timeout ? 0.5 : 1) } },

@@ -62,7 +62,7 @@ test('rollRewards weights commons over rares', () => {
 test('robot is now the Android; characters have goldMul', () => {
   assertEq(CHARACTERS.robot.name, '안드로이드');
   assert(CHARACTERS.robot.desc.includes('안드로이드'), 'desc');
-  for (const c of Object.values(CHARACTERS)) assertEq(c.goldMul, c.id === 'rogue' ? 1.5 : 1, c.id);
+  for (const c of Object.values(CHARACTERS)) assertEq(c.goldMul, c.id === 'rogue' ? 1.25 : 1, c.id);
 });
 test('armor and accessory catalog', () => {
   const armor = ITEMS.filter(i => i.kind === 'armor'), acc = ITEMS.filter(i => i.kind === 'accessory');
@@ -70,10 +70,12 @@ test('armor and accessory catalog', () => {
   assert(acc.length >= 5 && acc.length <= 6, 'accessory count');
   for (const i of [...armor, ...acc]) assert(i.hooks && Object.keys(i.hooks).length, i.id + ' hooks');
   const has = (h) => ITEMS.some(i => i.hooks && i.hooks[h]);
-  for (const h of ['damageTakenFlat', 'damageTakenMul', 'reflect', 'goldMul', 'extraSpins', 'floorHealMul', 'comboCapAdd']) assert(has(h), h);
+  for (const h of ['damageTakenMul', 'reflect', 'goldMul', 'extraSpins', 'floorHealMul', 'comboCapAdd']) assert(has(h), h);
   assertEq(getItem('thorn_armor').kind, 'ability');
   assertEq(ITEMS.filter(i => i.kind === 'weapon').length, 10);
-  assertEq(getItem('leather_armor').hooks.damageTakenFlat({}), 2);
+  assertEq(getItem('leather_armor').hooks.damageTakenMul({}), 0.92);
+  assertEq(getItem('chain_armor').hooks.damageTakenMul({}), 0.85);
+  assert(!ITEMS.some(i => i.hooks && i.hooks.damageTakenFlat), 'armor is percentage-based (flat −N erased zone-0 hits)');
   assertEq(getItem('mithril_armor').hooks.damageTakenMul({}), 0.8);
   assertEq(getItem('lucky_coin').hooks.goldMul({}), 1.25);
   assertEq(getItem('gambler_dice').hooks.extraSpins({}), 1);

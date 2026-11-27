@@ -6,23 +6,23 @@
 //   usesPer: 'battle' (count reset by run.startFloor; one floor = one battle) | 'run' (kept all run) | null (unlimited).
 //   uses: allowed uses per scope, or null (unlimited). Spent counts live in run.powerUses[id].
 // Activation effects are stored in run.battle.powerFx and consumed by the next combat.answer:
-//   stillWorld (2nd full hit on a correct answer), erased (enemy attack evaded + attack lands even if wrong),
-//   noTimer (the UI stops the question timer while set: still_world and clear_sight).
+//   hush (2nd full hit on a correct answer), erased (enemy attack evaded + attack lands even if wrong),
+//   noTimer (the UI stops the question timer while set: eternal_hush and clear_sight).
 // Passive rules live in combat.answer (thousand_fists, fuse_spirit, undying_oath, rewind_hand) or plain hooks
-// (golden_guardian: goldMul / slotPairMul, mirror_knight: reflect).
+// (golden_spirit: goldMul / slotPairMul, mirror_knight: reflect).
 export const POWER_CAP = 2;
 
 const P = (id, name, active, usesPer, uses, desc, hooks) =>
   ({ id, kind: 'power', rarity: 'legendary', active, usesPer, uses, name, desc, ...(hooks ? { hooks } : {}) });
 
 export const POWERS = [
-  P('still_world', '영겁의 정적', true, 'battle', 1,
+  P('eternal_hush', '영겁의 정적', true, 'battle', 1,
     '이번 문제의 제한시간이 멈추고, 정답을 맞히면 공격이 한 번 더 들어간다. 전투마다 1회.'),
-  P('erased_seconds', '공백의 순간', true, 'battle', 1,
+  P('void_moment', '공백의 순간', true, 'battle', 1,
     '다음 한 번의 답에서 적의 공격을 모두 피하고, 틀려도 내 공격이 들어간다. 전투마다 1회.'),
   P('rewind_hand', '되감는 시계바늘', false, 'run', 1,
     '쓰러지는 순간 이번 전투를 시작할 때의 체력으로 되돌아간다. 런마다 1회.'),
-  P('golden_guardian', '황금 정령', false, null, null,
+  P('golden_spirit', '황금 정령', false, null, null,
     '얻는 골드 ×2, 슬롯머신 2개 일치 배당 ×1.5.', { goldMul: () => 2, slotPairMul: () => 1.5 }),
   P('thousand_fists', '천 개의 주먹', false, null, null,
     '정답마다 콤보 5당 1번씩 추가 타격이 들어간다(각각 그 정답 데미지의 30%).'),

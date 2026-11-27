@@ -24,11 +24,12 @@ export function makeEnemy(zone, floor, rng) {
 }
 
 // Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),
-// bombs (fuse_spirit, 0..MAX_BOMBS). Character state: turns (answers so far; archer first strike when 0),
-// barriersUsed (mage barrier), dodgeUsed (rogue). Older saved battles lack some; answer() defaults them.
+// bombs (fuse_spirit, 0..MAX_BOMBS). Character state: turns (answers so far; archer first strike when 0).
+// The mage barrier / rogue dodge charges live on the player (barriersLeft / dodgesLeft, refilled per zone by run.js).
+// Older saved battles lack some; answer() defaults them.
 export function startBattle(player, enemy) {
   return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0,
-    turns: 0, barriersUsed: 0, dodgeUsed: false };
+    turns: 0 };
 }
 export const MAX_BOMBS = 3;
 export const BOMB_ATK_MUL = 3;
@@ -51,8 +52,9 @@ export const damageTaken = (atk, ownedItems, hookCtx) =>
 // Order on a hit: the player's attack first (enemy dies first), then the enemy attack on a wrong answer; a lethal
 // hit is absorbed by undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else death.
 // Correct answers are scaled by character.typeMul[item.type] and, on a battle's first question, firstStrikeMul.
-// Before the enemy attack lands: erased_seconds evasion, then the rogue's first-wrong dodge (once per battle),
-// then the mage barrier (negates the first damage > 0 per battle). None of these spend each other.
+// Before the enemy attack lands: void_moment evasion, then the rogue's dodge (player.dodgesLeft), then the mage
+// barrier (player.barriersLeft); dodge and barrier are only spent on a hit that would deal damage > 0.
+// None of these spend each other.
 // result.powersUsed lists limited powers spent here (run.onAnswered adds them to run.powerUses).
 // battle.powerFx is always cleared: activation effects last exactly one answer (incl. timeouts).
 export function answer(battle, choiceIndex, ctx) {
@@ -69,8 +71,6 @@ export function answer(battle, choiceIndex, ctx) {
   let bombs = Number.isInteger(battle.bombs) ? battle.bombs : 0;
   const log = battle.log.slice();
   const turns = Number.isInteger(battle.turns) ? battle.turns : 0;
-  let barriersUsed = Number.isInteger(battle.barriersUsed) ? battle.barriersUsed : 0;
-  let dodgeUsed = !!battle.dodgeUsed;
   const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
     hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [],
     firstStrike: false, dodged: false, barrier: false };
@@ -91,7 +91,7 @@ export function answer(battle, choiceIndex, ctx) {
   };
 
   if (correct || fx.erased) {
-    // erased_seconds lands the attack on a wrong answer too (no wrong-note bonus, no instakill, combo kept).
+    // void_moment lands the attack on a wrong answer too (no wrong-note bonus, no instakill, combo kept).
     const noteMul = correct && isWrongNote ? character.wrongNoteBonus : 1;
     const first = strike(hitAt(battle.combo, noteMul, correct));
     result.hits.push(first);
@@ -104,8 +104,8 @@ export function answer(battle, choiceIndex, ctx) {
       log.push(choiceIndex === null ? '시간 초과!' : '오답!');
       log.push(`공백의 순간: ${enemy.name}에게 ${first} 데미지`);
     }
-    if (correct && fx.stillWorld && enemy.hp > 0) {
-      // still_world: one more full turn — an independent hit at the next combo step.
+    if (correct && fx.hush && enemy.hp > 0) {
+      // eternal_hush: one more full turn — an independent hit at the next combo step.
       const second = strike(hitAt(combo, noteMul, true));
       result.hits.push(second);
       combo += 1;
@@ -140,12 +140,12 @@ export function answer(battle, choiceIndex, ctx) {
     if (enemy.hp > 0 && fx.erased) {
       result.evaded = true;
       log.push(`${enemy.name}의 공격을 피했다`);
-    } else if (enemy.hp > 0 && rawTaken > 0 && character.firstWrongDodge && !dodgeUsed) {
-      dodgeUsed = true;
+    } else if (enemy.hp > 0 && rawTaken > 0 && player.dodgesLeft > 0) {
+      player.dodgesLeft -= 1;
       result.dodged = true;
       log.push(`날렵하게 ${enemy.name}의 공격을 피했다`);
-    } else if (enemy.hp > 0 && rawTaken > 0 && barriersUsed < (character.barrierPerBattle || 0)) {
-      barriersUsed += 1;
+    } else if (enemy.hp > 0 && rawTaken > 0 && player.barriersLeft > 0) {
+      player.barriersLeft -= 1;
       result.barrier = true;
       log.push(`마력 방벽이 ${enemy.name}의 공격을 막았다`);
     } else if (enemy.hp > 0) {
@@ -188,7 +188,7 @@ export function answer(battle, choiceIndex, ctx) {
     }
   }
   if (enemy.hp <= 0) { result.killed = true; log.push(`${enemy.name} 처치!`); }
-  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1, barriersUsed, dodgeUsed }, result };
+  return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1 }, result };
 }
 
 export function useTool(battle, itemId, rng) {

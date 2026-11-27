@@ -22,8 +22,8 @@ export function render(root, state, actions) {
       if (c.wrongNoteBonus !== 1) tags.push(`오답노트 ×${c.wrongNoteBonus}`);
       if (c.goldMul !== 1) tags.push(`골드 ×${c.goldMul}`);
       if (c.priceMul !== 1) tags.push(`가격 ×${c.priceMul}`);
-      if (c.barrierPerBattle) tags.push('마력 방벽');
-      if (c.firstWrongDodge) tags.push('첫 오답 회피');
+      if (c.barriersPerZone) tags.push(`마력 방벽 ${c.barriersPerZone}/구역`);
+      if (c.dodgesPerZone) tags.push(`회피 ${c.dodgesPerZone}/구역`);
       if (c.firstStrikeMul !== 1) tags.push(`선제 사격 ×${c.firstStrikeMul}`);
       return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
         h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, spriteEl(spriteKeyForCharacter(id), { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),

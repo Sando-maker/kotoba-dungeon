@@ -56,9 +56,9 @@ export function render(root, state, actions) {
   // Pending power effects (activated, consumed by the next answer) stay visible as badges, also after a skip.
   const pfx = !fb && view.powerFx ? view.powerFx : {};
   const pending = [];
-  if (pfx.stillWorld) pending.push(h('span', { class: 'tag tag-power', title: '영겁의 정적: 이번 정답은 공격이 한 번 더' }, '⏸', h('span', { class: 'hide-xs' }, ' 정적')));
+  if (pfx.hush) pending.push(h('span', { class: 'tag tag-power', title: '영겁의 정적: 이번 정답은 공격이 한 번 더' }, '⏸', h('span', { class: 'hide-xs' }, ' 정적')));
   if (pfx.erased) pending.push(h('span', { class: 'tag tag-power', title: '공백의 순간: 다음 답에서 적의 공격을 피한다' }, '◌', h('span', { class: 'hide-xs' }, ' 공백')));
-  if (pfx.noTimer && !pfx.stillWorld) pending.push(h('span', { class: 'tag tag-power', title: '투시의 눈: 이번 문제는 시간 제한 없음' }, '👁', h('span', { class: 'hide-xs' }, ' 투시')));
+  if (pfx.noTimer && !pfx.hush) pending.push(h('span', { class: 'tag tag-power', title: '투시의 눈: 이번 문제는 시간 제한 없음' }, '👁', h('span', { class: 'hide-xs' }, ' 투시')));
   const bombs = Number.isInteger(view.bombs) ? view.bombs : 0;
   const noTimer = ui.phase === 'ask' && !!(ui.noTimer || pfx.noTimer);
   const enemyKey = spriteKeyForEnemy(enemy.name);
@@ -67,13 +67,17 @@ export function render(root, state, actions) {
   const enemyBody = h('div', { class: `fx-body ${enemy.boss ? 'is-boss' : ''}`, 'data-fx': 'enemy' },
     enemyKey ? spriteEl(enemyKey, { scale: 3 }) // old saves: lookup by name, emoji if unknown
       : h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji));
+  // Per-zone character charges (mage barrier / rogue dodge), shown like the revive tag.
+  const charge = (n, label, icon, title) => (n > 0 ? h('span', { class: 'tag tag-gold', title, 'aria-label': `${title} ${n}` },
+    h('span', { class: 'hide-xs' }, `${label} `), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, icon), String(n)) : null);
   const t = combo >= 10 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
 
   const arena = h('section', { class: 'arena', 'aria-label': '전투' },
     h('div', { class: pClass.join(' ') },
       heroBody,
       h('div', { class: 'f-info' },
-        h('div', { class: 'f-name' }, ch.name, player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활', 'aria-label': `남은 부활 ${player.revivesLeft}` }, h('span', { class: 'hide-xs' }, '부활 '), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, '💀'), String(player.revivesLeft)) : null, pending),
+        h('div', { class: 'f-name' }, ch.name, player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활', 'aria-label': `남은 부활 ${player.revivesLeft}` }, h('span', { class: 'hide-xs' }, '부활 '), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, '💀'), String(player.revivesLeft)) : null,
+          charge(player.barriersLeft, '방벽', '🛡', '이번 구역에 남은 마력 방벽'), charge(player.dodgesLeft, '회피', '💨', '이번 구역에 남은 회피'), pending),
         bar(player.hp, player.maxHp, 'hp-player'),
         h('div', { class: 'f-stat' }, `공격 ${player.atk}`))),
     h('div', { class: `combo ${combo >= 3 ? 'hot' : ''} tier-${t} ${combo ? '' : 'is-zero'}`, 'aria-label': `콤보 ${combo}` },

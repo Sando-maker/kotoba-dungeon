@@ -8,7 +8,7 @@ import { makeRng } from './rng.js';
 import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, ownedItems, addItem, activatePower, SLOTS } from './run.js';
 import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
-import { getPower } from './powers.js';
+import { getPower, POWER_CAP } from './powers.js';
 import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs } from './qtimer.js';
@@ -471,6 +471,8 @@ const actions = {
   },
   openSlots() { if (state.run && state.run.status === 'merchant') { state.slot = null; go('slots'); } },
   closeSlots() { state.slot = null; if (state.run && state.run.status === 'merchant') go('merchant'); },
+  // ⏸ 나가기 on the merchant / slot screens: the run (incl. a spin's result) is already saved; 이어하기 returns here.
+  leaveToTitle() { state.slot = null; state.confirmPick = null; go('title'); },
   spin(fraction) {
     const run = state.run;
     if (!run || run.status !== 'merchant' || state.screen !== 'slots' || spinLocked(state.slot, Date.now())) return;
@@ -528,7 +530,7 @@ async function debugBoot(screen) {
     if (reels.length === 3 && reels.every(s => SYMBOLS.includes(s))) {
       const bet = betFor(r.gold, 0.25);
       const { kind, mul } = slotEvaluate(reels);
-      const power = kind === 'jackpot' && (r.powers || []).length < 2 ? ['still_world', 'mirror_knight', 'fixed_fate'].find(id => !(r.powers || []).includes(id)) : null;
+      const power = kind === 'jackpot' && (r.powers || []).length < POWER_CAP ? ['eternal_hush', 'mirror_knight', 'fixed_fate'].find(id => !(r.powers || []).includes(id)) : null;
       const payout = power ? 0 : Math.floor(bet * mul);
       if (power) r = addItem(r, power);
       r = { ...r, gold: r.gold - bet + payout, merchant: { ...r.merchant, spinsLeft: r.merchant.spinsLeft - 1, lastSpin: { reels, bet, payout, power } } };

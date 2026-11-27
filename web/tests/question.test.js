@@ -206,7 +206,7 @@ test('balance enemy ranges per zone', () => {
     assert(boss >= 7 && boss <= 9, `z${z} boss hits ${boss}`);
     for (let f = 1; f <= 5; f++) {
       const r = B.enemyAtk(z, f) / hp;
-      assert(r >= 0.15 && r <= 0.25, `z${z} f${f} atk ratio ${r}`);
+      assert(r >= 0.2 && r <= 0.28, `z${z} f${f} atk ratio ${r}`); // 22%..26% + rounding (final-fix rebalance)
     }
   }
 });

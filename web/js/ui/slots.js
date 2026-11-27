@@ -1,8 +1,8 @@
 // Slot machine at the merchant. The spin is resolved and SAVED by main.js before this screen animates it;
 // the reels only replay the stored merchant.lastSpin, so leaving or reloading mid-spin changes nothing.
 // Entering the screen shows the last result statically and never spins by itself.
-import { getPower } from '../powers.js';
-import { SYMBOLS, PAYOUTS, JACKPOT_MUL, BET_FRACTIONS, betFor, canSpin, evaluate } from '../slots.js';
+import { getPower, POWER_CAP } from '../powers.js';
+import { SYMBOLS, PAYOUTS, JACKPOT_MUL, BET_FRACTIONS, betFor, canSpin, evaluate, pairMulOf } from '../slots.js';
 import { spriteEl, spriteKeyForSymbol, spriteKeyForPower, spriteURL } from '../sprites/index.js';
 import { h } from '../uikit.js';
 
@@ -57,7 +57,7 @@ function resultBanner(spin, owned) {
       h('p', { class: 'sr-sub' }, `건 골드 ${spin.bet}`));
   }
   const title = kind === 'jackpot' ? '✨ 잭팟! ✨' : kind === 'triple' ? '🎉 3개 일치!' : kind === 'pair' ? '2개 일치!' : '꽝…';
-  const sub = kind === 'jackpot' && owned >= 2 ? '권능이 가득 차 골드로 받았다' : null;
+  const sub = kind === 'jackpot' && owned >= POWER_CAP ? '권능이 가득 차 골드로 받았다' : null;
   return h('div', { class: `slot-result is-${kind}`, role: 'status' },
     h('div', { class: 'sr-title' }, title),
     h('div', { class: `sr-main ${net >= 0 ? 'is-plus' : 'is-minus'}` }, net >= 0 ? `💰 +${net}` : `💰 −${-net}`),
@@ -85,10 +85,13 @@ export function render(root, state, actions) {
   h('span', { class: 'bet-pct' }, h('kbd', {}, String(i + 1)), ` ${Math.round(f * 100)}%`),
   h('span', { class: 'bet-amt' }, `💰 ${gold >= 1 ? betFor(gold, f) : 0}`)));
 
+  // Pair payouts include the holder's slotPairMul hooks (golden_spirit ×1.5), as slots.spin pays them.
+  const pairMul = pairMulOf(run);
+  const fmt = (n) => String(Math.round(n * 100) / 100);
   const pays = SYMBOLS.filter(s => s !== 'guardian').map(s => h('tr', {},
     h('td', {}, h('span', { class: 'pay-syms' }, [0, 1, 2].map(() => symEl(s, 1)))),
     h('td', {}, `×${PAYOUTS.triple[s]}`),
-    h('td', {}, `×${PAYOUTS.pair[s]}`)));
+    h('td', { class: pairMul !== 1 ? 'is-boosted' : '' }, `×${fmt(PAYOUTS.pair[s] * pairMul)}`)));
   const table = h('details', { class: 'pay-table', open: true },
     h('summary', {}, '배당표'),
     h('table', {},
@@ -97,7 +100,8 @@ export function render(root, state, actions) {
         h('tr', { class: 'pay-jackpot' },
           h('td', {}, h('span', { class: 'pay-syms' }, [0, 1, 2].map(() => symEl('guardian', 1)))),
           h('td', { colspan: '2' }, `권능 1개 (가득 차면 ×${JACKPOT_MUL})`)))),
-    h('p', { class: 'note' }, '배당은 건 골드를 포함한 금액입니다. 정령 2개는 배당이 없어요.'));
+    h('p', { class: 'note' }, '배당은 건 골드를 포함한 금액입니다. 정령 2개는 배당이 없어요.',
+      pairMul !== 1 ? ` 2개 일치 배당 ×${fmt(pairMul)} 적용됨 (권능).` : ''));
 
   const banner = h('div', { class: 'slot-banner', 'aria-live': 'polite' },
     !animating && last ? resultBanner(last, (run.powers || []).length)
@@ -106,7 +110,8 @@ export function render(root, state, actions) {
   root.append(h('div', { class: 'screen slots-screen' },
     h('header', { class: 'screen-head' },
       h('button', { class: 'btn btn-ghost btn-back', onclick: actions.closeSlots, 'aria-label': '상인에게 돌아가기' }, '← 상인'),
-      h('h2', {}, '🎰 정령 슬롯')),
+      h('h2', {}, '🎰 정령 슬롯'),
+      h('button', { class: 'btn btn-ghost btn-small hud-leave', onclick: actions.leaveToTitle, title: '타이틀로 (자동 저장됨)', 'aria-label': '나가기 (자동 저장됨)' }, '⏸', h('span', { class: 'hide-sm' }, ' 나가기'))),
     h('div', { class: 'gold-banner' },
       h('span', {}, '보유 골드'),
       h('strong', {}, `💰 ${shownGold}`),

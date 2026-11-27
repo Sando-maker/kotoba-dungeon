@@ -812,6 +812,7 @@ h2, h3 { margin: 0; }
 .pay-table table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
 .pay-table th, .pay-table td { padding: 3px 6px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .pay-table th { font-size: .74rem; color: var(--muted); }
+.pay-table td.is-boosted { color: var(--gold); font-weight: 800; }
 .pay-syms { display: inline-flex; gap: 2px; }
 .pay-jackpot td { color: #fff0b8; font-weight: 700; }
 .pay-table .note { margin-bottom: 10px; font-size: .78rem; }

@@ -10,6 +10,7 @@ import { B } from '../js/balance.js';
 import * as battle from '../js/ui/battle.js';
 import * as merchant from '../js/ui/merchant.js';
 import * as slots from '../js/ui/slots.js';
+import { PAYOUTS } from '../js/slots.js';
 import * as reward from '../js/ui/reward.js';
 
 const noop = () => {};
@@ -102,7 +103,7 @@ test('battle: HUD gold, equipment chips with descriptions, power button with use
   const root = h('div');
   const used = [];
   let keys = null;
-  battle.render(root, bState(battleRun(['still_world', 'mirror_knight'])), bActions({ usePower: (id) => used.push(id), setKeys: (f) => { keys = f; } }));
+  battle.render(root, bState(battleRun(['eternal_hush', 'mirror_knight'])), bActions({ usePower: (id) => used.push(id), setKeys: (f) => { keys = f; } }));
   assert(root.querySelector('.hud-gold').textContent.includes('57'), 'gold');
   const chips = [...root.querySelectorAll('.equip-chip')].map(c => c.textContent);
   assert(chips.some(c => c.includes('철검')) && chips.some(c => c.includes('가죽 갑옷')) && chips.some(c => c.includes('장신구 없음')), chips.join('|'));
@@ -115,11 +116,11 @@ test('battle: HUD gold, equipment chips with descriptions, power button with use
   assert(root.querySelector('.power-badge').textContent.includes('거울 기사'), 'passive badge');
   btn.click();
   assert(keys({ code: 'KeyP', key: 'p' }) === true);
-  assertEq(used, ['still_world', 'still_world']);
+  assertEq(used, ['eternal_hush', 'eternal_hush']);
 });
 
 test('battle: a spent power is disabled; pending noTimer freezes the timer and shows a badge; bombs show on the enemy', () => {
-  const r = activatePower(battleRun(['still_world', 'fuse_spirit']), 'still_world');
+  const r = activatePower(battleRun(['eternal_hush', 'fuse_spirit']), 'eternal_hush');
   const run = { ...r, battle: { ...r.battle, bombs: 2 } };
   const root = h('div');
   battle.render(root, bState(run), bActions());
@@ -210,6 +211,31 @@ test('slots: shows the stored last spin statically, never spins on render; bets 
   assert(bets.every(b => !b.disabled) && bets[2].textContent.includes('250'));
   bets[0].click();
   assertEq(spins, 1);
+});
+
+test('slots: the pay table shows the golden_spirit boosted pair payouts only when owned', () => {
+  const run = merchantRun();
+  const a = { setKeys: noop, spin: noop, closeSlots: noop, slotDone: noop, leaveToTitle: noop };
+  const pairCells = (r) => { const root = h('div'); slots.render(root, { run: r, slot: null }, a); return [...root.querySelectorAll('.pay-table tbody tr:not(.pay-jackpot) td:nth-child(3)')]; };
+  const base = pairCells(run);
+  assertEq(base.map(td => td.textContent), Object.keys(PAYOUTS.pair).map(s => `×${PAYOUTS.pair[s]}`));
+  assert(base.every(td => !td.classList.contains('is-boosted')));
+  const boosted = pairCells(addItem(run, 'golden_spirit'));
+  assertEq(boosted.map(td => td.textContent), Object.keys(PAYOUTS.pair).map(s => `×${Math.round(PAYOUTS.pair[s] * 1.5 * 100) / 100}`));
+  assert(boosted.every(td => td.classList.contains('is-boosted')));
+});
+test('merchant and slots have the ⏸ 나가기 (back to title) control', () => {
+  const run = merchantRun();
+  let left = 0;
+  const leave = () => { left += 1; };
+  let root = h('div');
+  merchant.render(root, { run }, { setKeys: noop, shopBuy: noop, openSlots: noop, leaveShop: noop, cancelPick: noop, leaveToTitle: leave });
+  root.querySelector('.hud-leave').click();
+  root = h('div');
+  slots.render(root, { run, slot: null }, { setKeys: noop, spin: noop, closeSlots: noop, slotDone: noop, leaveToTitle: leave });
+  assert(root.querySelector('.hud-leave').getAttribute('aria-label').includes('나가기'));
+  root.querySelector('.hud-leave').click();
+  assertEq(left, 2);
 });
 
 // ---- reward ----

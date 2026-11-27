@@ -93,9 +93,9 @@ test('guardian jackpot: a real power (payout 0); power cap reached -> gold bet x
   assertEq(r.gold, 100 - 50);
   assertEq(r.powers, [r.merchant.lastSpin.power]);
   // Power cap reached (real power ids): always gold.
-  const full = spin({ ...toMerchant(1, 100), powers: ['still_world', 'fixed_fate'], rngState: s }, 0.5);
+  const full = spin({ ...toMerchant(1, 100), powers: ['eternal_hush', 'fixed_fate'], rngState: s }, 0.5);
   assertEq(full.merchant.lastSpin.power, null); assertEq(full.merchant.lastSpin.payout, 50 * 30);
-  assertEq(full.gold, 1550); assertEq(full.powers, ['still_world', 'fixed_fate']);
+  assertEq(full.gold, 1550); assertEq(full.powers, ['eternal_hush', 'fixed_fate']);
 });
 test('pickPowerId: null without power items, else a non-owned power', () => {
   assertEq(pickPowerId(makeRng(1), [], []), null);

@@ -27,7 +27,7 @@ export function spinReels(rng) {
 }
 
 // -> {kind: 'jackpot' | 'triple' | 'pair' | 'none', mul}; the jackpot counts as JACKPOT_MUL.
-// pairMul (Π slotPairMul hooks, e.g. golden_guardian ×1.5) scales pair payouts only.
+// pairMul (Π slotPairMul hooks, e.g. golden_spirit ×1.5) scales pair payouts only.
 export function evaluate(reels, pairMul = 1) {
   const [a, b, c] = reels;
   if (a === b && b === c) return a === 'guardian' ? { kind: 'jackpot', mul: JACKPOT_MUL } : { kind: 'triple', mul: PAYOUTS.triple[a] };
@@ -38,7 +38,7 @@ export function evaluate(reels, pairMul = 1) {
 
 // Exact return-to-player from the tables (jackpot valued at JACKPOT_MUL):
 // Σ_s≠guardian [3p²(1−p)·pair_s + p³·triple_s] + p_guardian³·JACKPOT_MUL. Currently ≈ 0.8864.
-// This is the base table only: slotPairMul hooks (golden_guardian) raise a holder's RTP above it by design.
+// This is the base table only: slotPairMul hooks (golden_spirit) raise a holder's RTP above it by design.
 export function expectedRtp() {
   return SYMBOLS.reduce((sum, s) => {
     const p = REELS[s] / TOTAL;
@@ -56,6 +56,9 @@ export function pickPowerId(rng, ownedPowerIds = [], pool = ITEMS) {
 }
 
 // Why the machine cannot spin ('status' | 'spins' | 'gold'), or null.
+// Π slotPairMul hooks of the run's owned items (golden_spirit ×1.5); spin() and the UI pay table use it.
+export const pairMulOf = (run) => hookProduct(ownedItems(run), 'slotPairMul', { run });
+
 export function canSpin(run) {
   if (run.status !== 'merchant' || !run.merchant) return 'status';
   if (!(run.merchant.spinsLeft > 0)) return 'spins';
@@ -71,7 +74,7 @@ export function spin(run, fraction) {
   const bet = betFor(run.gold, fraction);
   const out = withRng(run, (rng) => {
     const reels = spinReels(rng);
-    const { kind, mul } = evaluate(reels, hookProduct(ownedItems(run), 'slotPairMul', { run }));
+    const { kind, mul } = evaluate(reels, pairMulOf(run));
     const owned = run.powers || [];
     const power = kind === 'jackpot' && owned.length < POWER_CAP ? pickPowerId(rng, owned) : null;
     return { reels, power, payout: power ? 0 : Math.floor(bet * mul) };

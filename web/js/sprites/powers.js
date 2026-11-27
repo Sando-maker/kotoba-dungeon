@@ -2,7 +2,7 @@
 // '.' = transparent; other chars index PALETTE (see palette.js). Light from top-left, 1px dark outline, original designs.
 
 // 영겁의 정적
-const POWER_STILL_WORLD = [
+const POWER_ETERNAL_HUSH = [
   '................................',
   '................................',
   '................................',
@@ -36,7 +36,7 @@ const POWER_STILL_WORLD = [
   '................................',
   '................................',
 ];
-const POWER_STILL_WORLD_2 = [
+const POWER_ETERNAL_HUSH_2 = [
   '................................',
   '................................',
   '................................',
@@ -71,7 +71,7 @@ const POWER_STILL_WORLD_2 = [
   '................................',
 ];
 // 공백의 순간
-const POWER_ERASED_SECONDS = [
+const POWER_VOID_MOMENT = [
   '................................',
   '................................',
   '................................',
@@ -105,7 +105,7 @@ const POWER_ERASED_SECONDS = [
   '................................',
   '................................',
 ];
-const POWER_ERASED_SECONDS_2 = [
+const POWER_VOID_MOMENT_2 = [
   '................................',
   '................................',
   '................................',
@@ -209,7 +209,7 @@ const POWER_REWIND_HAND_2 = [
   '................................',
 ];
 // 황금 정령
-const POWER_GOLDEN_GUARDIAN = [
+const POWER_GOLDEN_SPIRIT = [
   '................................',
   '..............0.................',
   '.............040..0.............',
@@ -243,7 +243,7 @@ const POWER_GOLDEN_GUARDIAN = [
   '................................',
   '................................',
 ];
-const POWER_GOLDEN_GUARDIAN_2 = [
+const POWER_GOLDEN_SPIRIT_2 = [
   '................................',
   '................................',
   '..............0.................',
@@ -693,10 +693,10 @@ const POWER_UNDYING_OATH_2 = [
 ];
 
 export const POWER_SPRITES = {
-  power_still_world: { w: 32, h: 32, frames: { idle: [POWER_STILL_WORLD, POWER_STILL_WORLD_2] } },
-  power_erased_seconds: { w: 32, h: 32, frames: { idle: [POWER_ERASED_SECONDS, POWER_ERASED_SECONDS_2] } },
+  power_eternal_hush: { w: 32, h: 32, frames: { idle: [POWER_ETERNAL_HUSH, POWER_ETERNAL_HUSH_2] } },
+  power_void_moment: { w: 32, h: 32, frames: { idle: [POWER_VOID_MOMENT, POWER_VOID_MOMENT_2] } },
   power_rewind_hand: { w: 32, h: 32, frames: { idle: [POWER_REWIND_HAND, POWER_REWIND_HAND_2] } },
-  power_golden_guardian: { w: 32, h: 32, frames: { idle: [POWER_GOLDEN_GUARDIAN, POWER_GOLDEN_GUARDIAN_2] } },
+  power_golden_spirit: { w: 32, h: 32, frames: { idle: [POWER_GOLDEN_SPIRIT, POWER_GOLDEN_SPIRIT_2] } },
   power_thousand_fists: { w: 32, h: 32, frames: { idle: [POWER_THOUSAND_FISTS, POWER_THOUSAND_FISTS_2] } },
   power_clear_sight: { w: 32, h: 32, frames: { idle: [POWER_CLEAR_SIGHT, POWER_CLEAR_SIGHT_2] } },
   power_mirror_knight: { w: 32, h: 32, frames: { idle: [POWER_MIRROR_KNIGHT, POWER_MIRROR_KNIGHT_2] } },

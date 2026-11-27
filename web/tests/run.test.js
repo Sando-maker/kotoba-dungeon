@@ -18,7 +18,7 @@ test('start level bonus', () => {
 });
 test('character stats', () => {
   const s = newRun('skeleton', 0, meta(), 1);
-  assertEq(s.player.maxHp, Math.round(30 * 0.67)); assertEq(s.player.revivesLeft, 1);
+  assertEq(s.player.maxHp, Math.round(30 * 0.75)); assertEq(s.player.revivesLeft, 1);
   assertEq(newRun('adventurer', 0, meta(), 1).player.hintsLeft, 1);
 });
 test('meta unlock effects apply', () => {
@@ -345,13 +345,23 @@ test('migrateRun sanitises new-format runs (caps, wrong kinds, duplicates)', () 
   assertEq(migrateRun(m), m, 'idempotent');
   assertEq(bad.tools.length, 10, 'input not mutated');
 });
-test('new characters in a run: mage hp x0.8, rogue gold x1.5 and price x0.85, battles start with fresh character state', () => {
+test('new characters in a run: mage hp x0.8, rogue hp x0.85 and gold x1.25, battles start with fresh character state', () => {
   const adv = newRun('adventurer', 0, meta(), 1), mage = newRun('mage', 0, meta(), 1);
   assertEq(mage.player.maxHp, Math.round(adv.player.maxHp * 0.8));
+  assertEq(newRun('rogue', 0, meta(), 1).player.maxHp, Math.round(adv.player.maxHp * 0.85));
   for (const id of ['mage', 'rogue', 'archer']) assertEq(newRun(id, 0, meta(), 1).player.hintsLeft, CHARACTERS[id].hintsPerFloor);
   const r = startFloor(newRun('rogue', 1, meta(), 1));
   const win = { battle: r.battle, result: { correct: true, killed: true, died: false, expMul: 1 } };
-  assertEq(onAnswered(r, win, { id: 'q' }).gold, Math.round(B.goldPerKill(1, 1, false) * 1.5));
+  assertEq(onAnswered(r, win, { id: 'q' }).gold, Math.round(B.goldPerKill(1, 1, false) * 1.25));
   const b = startFloor(newRun('mage', 0, meta(), 1)).battle;
-  assertEq([b.turns, b.barriersUsed, b.dodgeUsed], [0, 0, false]);
+  assertEq(b.turns, 0);
+});
+test('per-zone charges: mage barrier / rogue dodge start full, persist across floors, refill on the next zone', () => {
+  assertEq([newRun('mage', 0, meta(), 1).player.barriersLeft, newRun('rogue', 2, meta(), 1).player.dodgesLeft], [1, 1]);
+  assertEq([newRun('adventurer', 0, meta(), 1).player.barriersLeft, newRun('adventurer', 0, meta(), 1).player.dodgesLeft], [0, 0]);
+  const spent = (r) => ({ ...r, player: { ...r.player, barriersLeft: 0, dodgesLeft: 0 } });
+  const mid = chooseReward({ ...spent(newRun('mage', 0, meta(), 1)), status: 'reward', floor: 1, pendingRewards: [] }, null);
+  assertEq([mid.floor, mid.player.barriersLeft], [2, 0], 'same zone: not refilled');
+  const next = chooseReward({ ...spent(newRun('rogue', 0, meta(), 1)), status: 'reward', floor: B.floorsPerZone, pendingRewards: [] }, null);
+  assertEq([next.zone, next.floor, next.player.dodgesLeft, next.player.barriersLeft], [1, 1, 1, 0], 'next zone: refilled');
 });

@@ -168,12 +168,12 @@ test('useHint with rng varies the removed choice, never the answer', () => {
 
 // ---- armor / reflect / combo cap (Task 1) ----
 const hk = (hooks) => ({ id: 'x', kind: 'armor', hooks });
-test('armor flat reduction, min 0', () => {
-  let r = answer(fresh({}, { atk: 7 }), 1, mkCtx({ ownedItems: [getItem('leather_armor')] }));
-  assertEq(r.result.damageTaken, 5); assertEq(r.battle.player.hp, 95);
-  r = answer(fresh({}, { atk: 7 }), 1, mkCtx({ ownedItems: [getItem('leather_armor'), getItem('chain_armor')] }));
-  assertEq(r.result.damageTaken, 1);
-  r = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [getItem('chain_armor')] }));
+test('armor is a percentage, so its value is the same in every zone; flat hooks still work, min 0', () => {
+  let r = answer(fresh({}, { atk: 20 }), 1, mkCtx({ ownedItems: [getItem('chain_armor')] }));
+  assertEq(r.result.damageTaken, 17); assertEq(r.battle.player.hp, 83);
+  assertEq(answer(fresh({}, { atk: 6 }), 1, mkCtx({ ownedItems: [getItem('chain_armor')] })).result.damageTaken, 5, 'zone-0 hit not erased');
+  assertEq(answer(fresh({}, { atk: 25 }), 1, mkCtx({ ownedItems: [getItem('leather_armor')] })).result.damageTaken, 23);
+  r = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [hk({ damageTakenFlat: () => 4 })] }));
   assertEq(r.result.damageTaken, 0); assertEq(r.battle.player.hp, 100);
 });
 test('armor multiplier and flat-then-mul order', () => {
@@ -192,7 +192,7 @@ test('reflect returns a fraction of damage taken', () => {
   assertEq(r.result.damageTaken, 10); assertEq(r.battle.enemy.hp, 997); assertEq(r.result.reflected, 3);
   const k = answer(fresh({}, { atk: 10, hp: 2 }), 1, mkCtx({ ownedItems: [getItem('spike_plate')] }));
   assertEq(k.result.killed, true); assertEq(k.result.died, false); assertEq(k.battle.enemy.hp, 0);
-  const z = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [getItem('chain_armor'), getItem('spike_plate')] }));
+  const z = answer(fresh({}, { atk: 3 }), 1, mkCtx({ ownedItems: [hk({ damageTakenFlat: () => 4 }), getItem('spike_plate')] }));
   assertEq(z.battle.enemy.hp, 1000, 'no damage taken -> nothing reflected');
   const d = answer(fresh({ hp: 5 }, { atk: 10, hp: 2 }), 1, mkCtx({ ownedItems: [getItem('spike_plate')] }));
   assertEq(d.result.died, true); assertEq(d.result.killed, false, 'a dead player reflects nothing');
@@ -210,69 +210,73 @@ const kanjiQ = { id: 'k1', type: 'kanji_on', answer: 'A' };
 test('characters: mage/rogue/archer exist with their fields; old ones get neutral defaults', () => {
   const { mage, rogue, archer, adventurer } = CHARACTERS;
   assertEq([mage.name, rogue.name, archer.name], ['마법사', '도적', '궁수']);
-  assertEq(mage.hpMul, 0.8); assertEq(mage.barrierPerBattle, 1);
-  for (const t of ['writing', 'kanji_on', 'kanji_kun', 'yoji']) assertEq(mage.typeMul[t], 1.5, t);
+  assertEq(mage.hpMul, 0.8); assertEq(mage.barriersPerZone, 1);
+  for (const t of ['writing', 'kanji_on', 'kanji_kun', 'yoji']) assertEq(mage.typeMul[t], 1.3, t);
   assertEq(mage.typeMul.reading, undefined);
-  assertEq([rogue.goldMul, rogue.priceMul, rogue.firstWrongDodge], [1.5, 0.85, true]);
+  assertEq([rogue.hpMul, rogue.goldMul, rogue.priceMul, rogue.dodgesPerZone], [0.85, 1.25, 0.9, 1]);
+  assertEq(CHARACTERS.skeleton.hpMul, 0.75);
   assertEq([archer.firstStrikeMul, archer.timeMul], [2, 1.2]);
-  assertEq([adventurer.priceMul, adventurer.barrierPerBattle, adventurer.firstWrongDodge, adventurer.firstStrikeMul], [1, 0, false, 1]);
+  assertEq([adventurer.priceMul, adventurer.barriersPerZone, adventurer.dodgesPerZone, adventurer.firstStrikeMul], [1, 0, 0, 1]);
   assertEq(adventurer.typeMul, {});
   assertEq(Object.keys(CHARACTERS).length, 6);
 });
-test('mage: kanji-type correct answers deal x1.5, other types x1, wrong (erased) hits not boosted', () => {
+test('mage: kanji-type correct answers deal x1.3, other types x1, wrong (erased) hits not boosted', () => {
   const mage = CHARACTERS.mage;
-  assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: kanjiQ })).result.damageDealt, 15);
+  assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: kanjiQ })).result.damageDealt, 13);
   for (const type of ['writing', 'kanji_kun', 'yoji']) {
-    assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: { ...kanjiQ, type } })).result.damageDealt, 15, type);
+    assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: { ...kanjiQ, type } })).result.damageDealt, 13, type);
   }
   assertEq(answer(fresh(), 0, mkCtx({ character: mage, item: q })).result.damageDealt, 10, 'reading');
   assertEq(answer(fresh(), 0, mkCtx({ item: kanjiQ })).result.damageDealt, 10, 'adventurer unaffected');
   const er = answer({ ...fresh(), powerFx: { erased: true } }, 1, mkCtx({ character: mage, item: kanjiQ }));
   assertEq(er.result.damageDealt, 10, 'erased wrong hit is not a correct answer');
 });
-test('mage: barrier negates the first damage of a battle only, then resets with a new battle', () => {
+test('mage: a barrier charge (player.barriersLeft) negates one hit and is spent; it carries across battles', () => {
   const ctx = mkCtx({ character: CHARACTERS.mage });
-  const r1 = answer(fresh(), 1, ctx);
+  const r1 = answer(fresh({ barriersLeft: 1 }), 1, ctx);
   assertEq(r1.result.damageTaken, 0); assertEq(r1.result.barrier, true); assertEq(r1.battle.player.hp, 100);
-  assertEq(r1.result.reflected, 0);
+  assertEq(r1.result.reflected, 0); assertEq(r1.battle.player.barriersLeft, 0);
   const r2 = answer(withQ(r1.battle), null, ctx);
   assertEq(r2.result.damageTaken, 7); assertEq(r2.result.barrier, false); assertEq(r2.battle.player.hp, 93);
   // A correct answer first does not spend it.
-  const c = answer(fresh(), 0, ctx);
+  const c = answer(fresh({ barriersLeft: 1 }), 0, ctx);
   assertEq(answer(withQ(c.battle), 1, ctx).result.barrier, true);
-  // New battle: fresh barrier.
+  // A new battle does not refill it (run.js refills per zone).
   const nb = withQ(startBattle(r2.battle.player, mkEnemy()));
-  assertEq(answer(nb, 1, ctx).result.damageTaken, 0);
+  assertEq(answer(nb, 1, ctx).result.damageTaken, 7);
+  // Two charges block two hits.
+  const t1 = answer(fresh({ barriersLeft: 2 }), 1, ctx);
+  assertEq(answer(withQ(t1.battle), 1, ctx).result.barrier, true);
   // Others have none.
   assertEq(answer(fresh(), 1, mkCtx()).result.damageTaken, 7);
 });
-test('mage barrier: erased_seconds evasion does not spend it; enemy killed first takes priority', () => {
+test('mage barrier: void_moment evasion does not spend it; enemy killed first takes priority', () => {
   const ctx = mkCtx({ character: CHARACTERS.mage });
-  const ev = answer({ ...fresh(), powerFx: { erased: true } }, 1, ctx);
+  const ev = answer({ ...fresh({ barriersLeft: 1 }), powerFx: { erased: true } }, 1, ctx);
   assertEq(ev.result.evaded, true); assertEq(ev.result.barrier, false);
   assertEq(answer(withQ(ev.battle), 1, ctx).result.barrier, true, 'still available');
   // erased hit kills the enemy on a wrong answer: no enemy attack, barrier untouched.
-  const kill = answer({ ...fresh({}, { hp: 5 }), powerFx: { erased: true } }, 1, ctx);
-  assertEq(kill.result.killed, true); assertEq(kill.result.barrier, false); assertEq(kill.battle.barriersUsed, 0);
+  const kill = answer({ ...fresh({ barriersLeft: 1 }, { hp: 5 }), powerFx: { erased: true } }, 1, ctx);
+  assertEq(kill.result.killed, true); assertEq(kill.result.barrier, false); assertEq(kill.battle.player.barriersLeft, 1);
 });
-test('mage barrier saves from a lethal first hit (no revive/oath spent)', () => {
-  const r = answer(fresh({ hp: 3 }), 1, mkCtx({ character: CHARACTERS.mage }));
+test('mage barrier saves from a lethal hit (no revive/oath spent)', () => {
+  const r = answer(fresh({ hp: 3, barriersLeft: 1 }), 1, mkCtx({ character: CHARACTERS.mage }));
   assertEq(r.result.died, false); assertEq(r.battle.player.hp, 3); assertEq(r.result.powersUsed, []);
 });
-test('rogue: first wrong/timeout of a battle is dodged, the second hurts; new battle resets', () => {
+test('rogue: a dodge charge (player.dodgesLeft) makes one wrong/timeout miss; the next hurts; no refill per battle', () => {
   const ctx = mkCtx({ character: CHARACTERS.rogue });
-  const r1 = answer(fresh(), null, ctx);
+  const r1 = answer(fresh({ dodgesLeft: 1 }), null, ctx);
   assertEq(r1.result.dodged, true); assertEq(r1.result.damageTaken, 0); assertEq(r1.battle.player.hp, 100);
-  assertEq(r1.battle.combo, 0, 'combo still lost');
+  assertEq(r1.battle.combo, 0, 'combo still lost'); assertEq(r1.battle.player.dodgesLeft, 0);
   const r2 = answer(withQ(r1.battle), 2, ctx);
   assertEq(r2.result.dodged, false); assertEq(r2.result.damageTaken, 7);
-  assertEq(answer(withQ(startBattle(mkPlayer(), mkEnemy())), 1, ctx).result.dodged, true);
+  assertEq(answer(withQ(startBattle(r2.battle.player, mkEnemy())), 1, ctx).result.dodged, false, 'new battle: still spent');
   assertEq(answer(fresh(), 1, mkCtx()).result.dodged, false);
 });
 test('rogue dodge is only spent when the hit would deal damage (like the mage barrier)', () => {
-  const ctx = mkCtx({ character: CHARACTERS.rogue, ownedItems: [getItem('chain_armor')] });
-  const r1 = answer(fresh(undefined, { atk: 3 }), 1, ctx); // 3 - 4 armor -> 0 damage
-  assertEq(r1.result.dodged, false); assertEq(r1.result.damageTaken, 0); assertEq(r1.battle.dodgeUsed, false);
+  const ctx = mkCtx({ character: CHARACTERS.rogue, ownedItems: [hk({ damageTakenFlat: () => 4 })] });
+  const r1 = answer(fresh({ dodgesLeft: 1 }, { atk: 3 }), 1, ctx); // 3 - 4 -> 0 damage
+  assertEq(r1.result.dodged, false); assertEq(r1.result.damageTaken, 0); assertEq(r1.battle.player.dodgesLeft, 1);
   const r2 = answer(withQ({ ...r1.battle, enemy: { ...r1.battle.enemy, atk: 11 } }), 1, ctx);
   assertEq(r2.result.dodged, true, 'still available for the first real hit'); assertEq(r2.battle.player.hp, 100);
 });
@@ -307,7 +311,7 @@ test('monsters: new normal monsters and bosses are in their tiers (old ones kept
   assertEq(MONSTERS.flat().length, 18); assertEq(BOSSES.flat().length, 8);
 });
 test('power logs use the renamed powers', () => {
-  const sw = answer({ ...fresh(), powerFx: { stillWorld: true } }, 0, mkCtx());
+  const sw = answer({ ...fresh(), powerFx: { hush: true } }, 0, mkCtx());
   assert(sw.battle.log.some(l => l.startsWith('영겁의 정적')), sw.battle.log.join('|'));
   const er = answer({ ...fresh(), powerFx: { erased: true } }, 1, mkCtx());
   assert(er.battle.log.some(l => l.startsWith('공백의 순간')), er.battle.log.join('|'));

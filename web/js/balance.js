@@ -12,8 +12,9 @@ export const B = {
   questionsPerEnemy: [3, 5],
   // Normal floors 1-4: 3.2..4.4 player hits to kill; floor 5 boss: 8 hits.
   enemyHp: (zone, floor) => Math.round(playerAtk(zone) * (floor >= 5 ? 8 : 3.2 + 0.4 * (floor - 1))),
-  // 17%..21% of the player's starting max HP, rising with floor.
-  enemyAtk: (zone, floor) => Math.max(1, Math.round(playerHp(zone) * (0.16 + 0.01 * floor))),
+  // 22%..26% of the player's starting max HP, rising with floor (was 17%..21%; raised with gear/merchant so a
+  // 70%-accuracy run rarely clears — see .superpowers/sdd/2026-11-27-merchant-slots-powers/final-fix-report.md).
+  enemyAtk: (zone, floor) => Math.max(1, Math.round(playerHp(zone) * (0.21 + 0.01 * floor))),
   timeLimitSec: (zone) => (zone >= 5 ? 25 : 20),
   floorsPerZone: 5,
   floorHealPct: 0.15, // healed when leaving a floor's reward screen
