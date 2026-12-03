@@ -6,7 +6,7 @@
 //   stockPotentials: {[weaponId]: potential}, awakenCount, lastAwaken} (see shop.js / slots.js / potential.js);
 //   otherwise merchant is absent or null. status 'reward': pendingRewards id[] + pendingPotentials {[weaponId]: potential}.
 import { B } from './balance.js';
-import { CHARACTERS } from './characters.js';
+import { CHARACTERS, isGender } from './characters.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
@@ -90,6 +90,7 @@ export function migrateRun(run) {
     .filter(([id]) => ids.includes(id) && ofKind('weapon')(id)).map(([id, p]) => [id, sanitizePotential(p)]).filter(([, p]) => p)) : {});
   let r = {
     ...run,
+    gender: isGender(run.gender) ? run.gender : 'f',
     gold: Number.isFinite(run.gold) ? run.gold : 0,
     equip: { weapon, ...Object.fromEntries(SLOTS.filter(s => s !== 'weapon').map(s => [s, ofKind(s)(eq[s]) ? eq[s] : null])) },
     abilities: [...new Set(list(run.abilities, 'ability'))],
@@ -148,14 +149,15 @@ export const zoneCharges = (ch) => ({ barriersLeft: ch.barriersPerZone || 0, dod
 // is added on top and never scaled; level-ups add the difference between consecutive levels (so atkMul 1 → +atkPerLevel).
 export const baseAtkAt = (level, ch) => Math.round((B.baseAtk + (level - 1) * B.atkPerLevel) * (ch && Number.isFinite(ch.atkMul) ? ch.atkMul : 1));
 
-export function newRun(characterId, startZone, meta, seed) {
+// gender: 'f'|'m', cosmetic only (sprite choice); anything else becomes 'f'.
+export function newRun(characterId, startZone, meta, seed, gender = 'f') {
   const ch = CHARACTERS[characterId];
   const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
   const sum = (k) => owned.reduce((s, u) => s + (u.effect[k] || 0), 0);
   const level = 1 + startZone * B.startLevelBonusPerZone;
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
-    character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
+    character: characterId, gender: isGender(gender) ? gender : 'f', startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
     player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,

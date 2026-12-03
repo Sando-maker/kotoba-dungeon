@@ -1,6 +1,6 @@
 import { defaultMeta } from './meta.js';
 import { B } from './balance.js';
-import { CHARACTERS } from './characters.js';
+import { CHARACTERS, HUMAN_CLASSES, isGender } from './characters.js';
 import { migrateRun } from './run.js';
 
 const isZone = (z) => Number.isInteger(z) && z >= 0 && z <= 7;
@@ -38,6 +38,7 @@ export function loadMeta() {
     else ok = typeof v === typeof dv;
     if (!ok) out[k] = dv;
   }
+  out.lastGender = Object.fromEntries(Object.entries(out.lastGender).filter(([id, g]) => HUMAN_CLASSES.includes(id) && isGender(g)));
   out.unlockedZones = [...new Set([0, ...out.unlockedZones.filter(isZone)])].sort((a, b) => a - b);
   out.clearedZones = [...new Set(out.clearedZones.filter(isZone))];
   return out;

@@ -1,6 +1,6 @@
 // App shell: owns state, screen switching (go), persistence and battle orchestration.
 import { B } from './balance.js';
-import { CHARACTERS } from './characters.js';
+import { CHARACTERS, HUMAN_CLASSES, isGender } from './characters.js';
 import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
@@ -10,7 +10,7 @@ import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
 import { getPower, POWER_CAP, HERMES_FAST_MUL } from './powers.js';
 import { awaken as awakenWeapon, canAwaken, rollPotential, sanitizePotential, weaponOf, GRADES } from './potential.js';
-import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock } from './meta.js';
+import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock, rememberGender } from './meta.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs, answerFrac } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
@@ -396,15 +396,25 @@ const actions = {
   openSelect() {
     const zones = state.meta.unlockedZones;
     state.sel = state.sel || { character: 'adventurer', zone: Math.max(...zones) };
+    state.sel.genders = { ...(state.meta.lastGender || {}), ...(state.sel.genders || {}) };
     if (!zones.includes(state.sel.zone)) state.sel.zone = Math.max(...zones);
     go('select');
   },
   selChar(id) { state.sel.character = id; render(); },
+  selGender(id, g) {
+    if (!HUMAN_CLASSES.includes(id) || !isGender(g)) return;
+    state.sel.genders = { ...(state.sel.genders || {}), [id]: g };
+    state.sel.character = id;
+    render();
+  },
   selZone(z) { if (state.meta.unlockedZones.includes(z)) { state.sel.zone = z; render(); } },
   startRun() {
     const { character, zone } = state.sel;
     state.res = null;
-    state.run = newRun(character, zone, state.meta, (Math.random() * 2 ** 32) >>> 0);
+    const gender = (state.sel.genders || {})[character] || (state.meta.lastGender || {})[character] || 'f';
+    state.meta = rememberGender(state.meta, character, gender);
+    persistMeta();
+    state.run = newRun(character, zone, state.meta, (Math.random() * 2 ** 32) >>> 0, gender);
     persistRun();
     enterBattle();
   },
@@ -548,7 +558,7 @@ async function debugBoot(screen) {
   const allZones = [0, 1, 2, 3, 4, 5, 6, 7];
   state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
   const mkRun = () => {
-    let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42);
+    let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42, p.get('gender') || 'f');
     r = { ...r, floor: Number(p.get('floor') || 3), gold: Number(p.get('gold') || 120) };
     for (const id of ['iron_sword', 'potion', 'eraser', 'hourglass', 'leather_armor', 'lucky_coin']) r = addItem(r, id);
     // &power=<id>[,<id>]: owned powers, ready to use
@@ -563,7 +573,7 @@ async function debugBoot(screen) {
     return chooseReward({ ...afterBattle(r, true), gold: Number(p.get('gold') || 120) }, null);
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
-  if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6 }; return go('select'); }
+  if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6, genders: p.get('gender') ? { [p.get('char') || 'skeleton']: p.get('gender') } : {} }; return go('select'); }
   if (screen === 'merchant') {
     let r = await mkMerchantRun();
     // &potential=<grade>: the equipped weapon (mkRun) and the first weapon in stock carry a potential of that grade

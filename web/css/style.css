@@ -159,6 +159,15 @@ h2, h3 { margin: 0; }
 }
 .char-card:hover { border-color: var(--faint); }
 .char-card.is-on { border-color: var(--ember); background: linear-gradient(180deg, #3a2318, var(--stone)); box-shadow: 0 0 0 3px rgba(255, 138, 61, .2), 0 8px 24px rgba(0, 0, 0, .4); }
+.char-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.char-item > .char-card { flex: 1; }
+.gender-toggle { display: flex; gap: 6px; }
+.gender-btn {
+  flex: 1; min-height: 48px; min-width: 48px; padding: 0 8px; font: inherit; font-weight: 700; cursor: pointer;
+  color: var(--text); background: var(--stone); border: 2px solid var(--line); border-radius: var(--radius);
+}
+.gender-btn:hover { border-color: var(--faint); }
+.gender-btn.is-on { border-color: var(--ember); background: linear-gradient(180deg, #3a2318, var(--stone)); }
 .char-sprite { display: flex; align-items: flex-end; min-height: 96px; }
 .char-card.is-on .sp-card { filter: drop-shadow(0 0 6px rgba(255, 138, 61, .7)); }
 

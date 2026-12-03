@@ -1,5 +1,5 @@
 import { CHARACTERS } from '../characters.js';
-import { spriteEl } from '../sprites/index.js';
+import { spriteEl, heroSpriteKey } from '../sprites/index.js';
 import { h, ZONES, zoneLabel, CHAR_EMOJI } from '../uikit.js';
 
 // Title line-up: the five heroines (전사 in the middle), overlapping slightly so they fit at 375px.
@@ -38,7 +38,7 @@ export function render(root, state, actions) {
       h('h1', { class: 'logo', lang: 'ja' }, 'コトバ', h('span', { class: 'logo-dot' }, '・'), 'ダンジョン'),
       h('p', { class: 'subtitle' }, '말의 던전'),
       h('div', { class: 'title-party', 'aria-hidden': 'true' },
-        TITLE_PARTY.map(k => spriteEl(k, { scale: 2, className: 'sp-title' }))),
+        TITLE_PARTY.map(k => spriteEl(heroSpriteKey(k, (meta.lastGender || {})[k]), { scale: 2, className: 'sp-title' }))),
       h('p', { class: 'tagline' }, '일본어 문제를 맞혀 적을 쓰러뜨리고, 가나에서 한자검정 1급까지 내려가세요.')),
     menu,
     h('dl', { class: 'stats-strip' },

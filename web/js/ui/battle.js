@@ -70,7 +70,7 @@ export function render(root, state, actions) {
   const noTimer = ui.phase === 'ask' && !!(ui.noTimer || pfx.noTimer);
   const enemyKey = spriteKeyForEnemy(enemy.name);
   const heroBody = h('div', { class: 'fx-body', 'data-fx': 'player' },
-    characterEl(run.character, { scale: 2 })); // 48×48 → 96px (phones: also ×2)
+    characterEl(run.character, { scale: 2, gender: run.gender })); // 48×48 → 96px (phones: also ×2)
   const enemyBody = h('div', { class: `fx-body ${enemy.boss ? 'is-boss' : ''}`, 'data-fx': 'enemy' },
     enemyKey ? spriteEl(enemyKey, { scale: 3 }) // old saves: lookup by name, emoji if unknown
       : h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji));

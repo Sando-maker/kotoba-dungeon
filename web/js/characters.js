@@ -76,3 +76,8 @@ const LIST = {
 
 export const CHARACTERS = Object.fromEntries(Object.entries(LIST).map(([k, c]) => [k, withDefaults(c)]));
 export const CHARACTER_ORDER = Object.keys(LIST);
+// The five human classes can be played as a girl ('f', the default) or a boy ('m'); purely cosmetic (sprite only).
+export const HUMAN_CLASSES = ['adventurer', 'archer', 'mage', 'rogue', 'pirate'];
+export const GENDERS = ['f', 'm'];
+export const isGender = (g) => g === 'f' || g === 'm';
+export const otherGender = (g) => (g === 'm' ? 'f' : 'm');

@@ -10,6 +10,7 @@ import { MYTHIC_MONSTER_SPRITES, MYTHIC_BOSS_SPRITES } from './mythic.js';
 import { GREEK_POWER_SPRITES } from './greek.js';
 import { ITEM_SPRITES } from './items.js';
 import { h } from '../uikit.js';
+import { HUMAN_CLASSES } from '../characters.js';
 
 const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
 export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
@@ -31,9 +32,15 @@ const ENEMY_KEYS = {
   '미노타우로스': 'minotaur', '사이클롭스': 'cyclops', '머리 셋 히드라': 'hydra',
 };
 
-export function spriteKeyForCharacter(id) { return CHARACTER_SPRITES[id] ? id : 'adventurer'; }
-// A character's own 48×48 sprite (spriteEl opts); unknown ids fall back to 전사 (never throws).
-export function characterEl(id, opts = {}) { return spriteEl(spriteKeyForCharacter(id), opts); }
+// Female = the character id; male human classes = `${id}_m`, falling back to the female sprite while it doesn't exist.
+export function heroSpriteKey(charId, gender = 'f') {
+  const id = CHARACTER_SPRITES[charId] ? charId : 'adventurer';
+  const male = `${id}_m`;
+  return gender === 'm' && HUMAN_CLASSES.includes(id) && SPRITES[male] ? male : id;
+}
+export function spriteKeyForCharacter(id, gender = 'f') { return heroSpriteKey(id, gender); }
+// A character's own 48×48 sprite (spriteEl opts, plus opts.gender 'f'|'m'); unknown ids fall back to 전사 (never throws).
+export function characterEl(id, { gender = 'f', ...opts } = {}) { return spriteEl(heroSpriteKey(id, gender), opts); }
 // Power spirit (powers.js id) -> 'power_<id>'; slot symbol (slots.js SYMBOLS) -> 'slot_<symbol>'; unknown -> null.
 export function spriteKeyForPower(id) { return ALL_POWER_SPRITES[`power_${id}`] ? `power_${id}` : null; }
 export function spriteKeyForSymbol(sym) { return SYMBOL_SPRITES[`slot_${sym}`] ? `slot_${sym}` : null; }

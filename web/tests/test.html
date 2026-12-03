@@ -5,7 +5,7 @@
 <pre id="log"></pre>
 <script type="module">
   import { run } from './harness.js';
-  const modules = ['./question.test.js', './items.test.js', './combat.test.js', './run.test.js', './save.test.js', './placement.test.js', './qtimer.test.js', './sprites.test.js', './fx.test.js', './shop.test.js', './slots.test.js', './powers.test.js', './potential.test.js', './ui.test.js', './ui_potential.test.js', './characters.test.js'];
+  const modules = ['./question.test.js', './items.test.js', './combat.test.js', './run.test.js', './save.test.js', './placement.test.js', './qtimer.test.js', './sprites.test.js', './fx.test.js', './shop.test.js', './slots.test.js', './powers.test.js', './potential.test.js', './ui.test.js', './ui_potential.test.js', './characters.test.js', './gender.test.js'];
   const fails = [];
   for (const m of modules) {
     try { await import(m); }

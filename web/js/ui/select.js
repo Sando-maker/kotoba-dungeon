@@ -1,5 +1,5 @@
 import { B } from '../balance.js';
-import { CHARACTERS, CHARACTER_ORDER } from '../characters.js';
+import { CHARACTERS, CHARACTER_ORDER, HUMAN_CLASSES, otherGender } from '../characters.js';
 import { META_UNLOCKS } from '../meta.js';
 import { characterEl } from '../sprites/index.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
@@ -8,6 +8,7 @@ const ORDER = CHARACTER_ORDER; // 전사 궁수 마법사 도적 해적 스켈�
 
 export function render(root, state, actions) {
   const { meta, sel } = state;
+  const genderOf = (id) => (sel.genders || {})[id] || (meta.lastGender || {})[id] || 'f';
 
   const chars = h('div', { class: 'char-grid', role: 'radiogroup', 'aria-label': '캐릭터' },
     ORDER.map((id, i) => {
@@ -29,11 +30,21 @@ export function render(root, state, actions) {
       if (c.extraSpins) tags.push(`슬롯 +${c.extraSpins}회`);
       if (c.cannonEvery) tags.push(`대포 ${c.cannonEvery}콤보마다`);
       if (c.absorbMax) tags.push(`흡수 최대 ${c.absorbMax}`);
-      return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
-        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, characterEl(id, { scale: 2, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
+      const human = HUMAN_CLASSES.includes(id);
+      const g = genderOf(id);
+      const card = h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
+        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, characterEl(id, { gender: g, scale: 2, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
         h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
         h('span', { class: 'char-desc' }, c.desc),
         h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));
+      // Buttons can't nest: the ♀/♂ toggle sits under the card inside a wrapper (human classes only).
+      return h('div', { class: 'char-item', 'data-char': id }, card,
+        human ? h('div', { class: 'gender-toggle', role: 'group', 'aria-label': `${c.name} 성별` },
+          [['f', '♀', '여'], ['m', '♂', '남']].map(([val, sym, ko]) => h('button', {
+            class: `gender-btn ${g === val ? 'is-on' : ''}`, type: 'button', 'data-gender': val,
+            'aria-pressed': g === val ? 'true' : 'false', 'aria-label': `${c.name} ${ko}`,
+            onclick: () => actions.selGender(id, val),
+          }, h('span', { 'aria-hidden': 'true' }, sym), ' ', ko))) : null);
     }));
 
   const zones = h('div', { class: 'zone-list', role: 'radiogroup', 'aria-label': '시작 구역' },
@@ -63,12 +74,13 @@ export function render(root, state, actions) {
     h('div', { class: 'sticky-cta' },
       h('button', { class: 'btn btn-primary btn-big btn-full', onclick: actions.startRun },
         h('span', { class: 'btn-main' }, '던전 입장'),
-        h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name} · 구역 ${sel.zone} ${ZONES[sel.zone].short}`)))));
+        h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name}${HUMAN_CLASSES.includes(sel.character) ? (genderOf(sel.character) === 'm' ? ' ♂' : ' ♀') : ''} · 구역 ${sel.zone} ${ZONES[sel.zone].short}`)))));
 
   actions.setKeys((e) => {
     const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     const n = m && Number(m[1]) <= ORDER.length ? Number(m[1]) - 1 : undefined;
     if (n !== undefined) { actions.selChar(ORDER[n]); return true; }
+    if ((e.key === 'g' || e.key === 'G') && HUMAN_CLASSES.includes(sel.character)) { actions.selGender(sel.character, otherGender(genderOf(sel.character))); return true; }
     if (e.key === 'Enter') { actions.startRun(); return true; }
     if (e.key === 'Escape') { actions.go('title'); return true; }
     return false;

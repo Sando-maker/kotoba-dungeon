@@ -1,8 +1,16 @@
 // Persistent cross-run progress. All functions are pure and return new objects.
 import { B } from './balance.js';
+import { HUMAN_CLASSES, isGender } from './characters.js';
 
 export function defaultMeta() {
-  return { version: 1, totalExp: 0, points: 0, unlockedZones: [0], clearedZones: [], unlocks: [], wrongNotes: {}, placementDone: false };
+  return { version: 1, totalExp: 0, points: 0, unlockedZones: [0], clearedZones: [], unlocks: [], wrongNotes: {}, placementDone: false,
+    lastGender: {} }; // {charId: 'f'|'m'} — the gender last used per human class (cosmetic)
+}
+
+// Remember the gender chosen for a human class (no-op for other characters).
+export function rememberGender(meta, charId, gender) {
+  if (!HUMAN_CLASSES.includes(charId) || !isGender(gender)) return meta;
+  return { ...meta, lastGender: { ...(meta.lastGender || {}), [charId]: gender } };
 }
 
 export const META_UNLOCKS = [
