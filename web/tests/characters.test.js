@@ -229,7 +229,7 @@ test('characterEl: every character renders its own 48x48 sprite (no emoji fallba
     assertEq(el.dataset.sprite, id);
     assertEq(el.style.width, '96px', id);
   }
-  assertEq(CHAR_EMOJI.pirate, '🏴‍☠️'); assertEq(CHAR_EMOJI.slime_hero, '🟢');
+  assertEq(CHAR_EMOJI.pirate, '⚓'); assertEq(CHAR_EMOJI.slime_hero, '🟢');
   assertEq(characterEl('nobody', {}).dataset.sprite, 'adventurer', 'unknown id');
 });
 test('fx: cannon and absorb show floating labels', () => {
