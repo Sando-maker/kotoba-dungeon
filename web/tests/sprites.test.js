@@ -177,6 +177,29 @@ test('sprites: new sprites have a closed 1px dark outline, a transparent border 
     }
   }
 });
+test('sprites: all 30 normal monsters are 32x32 with a closed outline, transparent border and extended-palette shading', () => {
+  const names = enemyNames(MONSTERS);
+  assertEq(names.length, 30);
+  for (const name of names) {
+    const key = spriteKeyForEnemy(name);
+    const s = SPRITES[key];
+    assertEq([s.w, s.h], [32, 32], name);
+    s.frames.idle.forEach((rows, i) => {
+      const at = (x, y) => (y < 0 || y >= 32 || x < 0 || x >= 32 ? '.' : rows[y][x]);
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+        const c = rows[y][x];
+        if (c === '.') continue;
+        if (x === 0 || y === 0 || x === 31 || y === 31) throw new Error(`${key}[${i}] touches the edge at (${x},${y})`);
+        if (c !== '0' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === '.')) {
+          throw new Error(`${key}[${i}] (${x},${y}) '${c}' touches transparency without outline`);
+        }
+      }
+      const used = new Set(rows.join('').replace(/\./g, ''));
+      assert(used.size >= 7, `${key}[${i}] uses only ${used.size} colours`);
+      assert([...used].some(c => PALETTE_KEYS.indexOf(c) >= 16), `${key}[${i}] uses no added colour`);
+    });
+  }
+});
 test('sprites: new sprite frames are all distinct designs (no copy of another sprite)', () => {
   const seen = new Map();
   for (const [key, s] of Object.entries(SPRITES)) {
