@@ -1,10 +1,10 @@
 import { B } from '../balance.js';
-import { CHARACTERS } from '../characters.js';
+import { CHARACTERS, CHARACTER_ORDER } from '../characters.js';
 import { META_UNLOCKS } from '../meta.js';
-import { spriteEl, spriteKeyForCharacter } from '../sprites/index.js';
+import { characterEl } from '../sprites/index.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
 
-const ORDER = ['adventurer', 'skeleton', 'robot', 'mage', 'rogue', 'archer'];
+const ORDER = CHARACTER_ORDER; // 전사 궁수 마법사 도적 해적 스켈레톤 안드로이드 슬라임 (keys 1–8)
 
 export function render(root, state, actions) {
   const { meta, sel } = state;
@@ -25,8 +25,12 @@ export function render(root, state, actions) {
       if (c.barriersPerZone) tags.push(`마력 방벽 ${c.barriersPerZone}/구역`);
       if (c.dodgesPerZone) tags.push(`회피 ${c.dodgesPerZone}/구역`);
       if (c.firstStrikeMul !== 1) tags.push(`선제 사격 ×${c.firstStrikeMul}`);
+      if (c.atkMul !== 1) tags.push(`공격력 ×${c.atkMul}`);
+      if (c.extraSpins) tags.push(`슬롯 +${c.extraSpins}회`);
+      if (c.cannonEvery) tags.push(`대포 ${c.cannonEvery}콤보마다`);
+      if (c.absorbMax) tags.push(`흡수 최대 ${c.absorbMax}`);
       return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
-        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, spriteEl(spriteKeyForCharacter(id), { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
+        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, characterEl(id, { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
         h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
         h('span', { class: 'char-desc' }, c.desc),
         h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));

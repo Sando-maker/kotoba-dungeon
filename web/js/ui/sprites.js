@@ -1,12 +1,12 @@
 // Debug gallery (?debug=sprites): every sprite at x3, idle animating; characters also show the attack frame.
 // Sections: characters, monsters, bosses, power spirits (incl. Greek), slot symbols, items.
 // Optional &scale=N to inspect pixels, &only=key1,key2 to show just those sprites.
-import { h } from '../uikit.js';
+import { h, CHAR_EMOJI } from '../uikit.js';
 import { CHARACTERS } from '../characters.js';
 import { MONSTERS, BOSSES } from '../combat.js';
 import { POWERS } from '../powers.js';
 import { SYMBOLS } from '../slots.js';
-import { SPRITES, spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol } from '../sprites/index.js';
+import { SPRITES, spriteEl, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol } from '../sprites/index.js';
 
 const params = new URLSearchParams(location.search);
 const only = params.get('only') ? params.get('only').split(',') : null;
@@ -35,7 +35,8 @@ export function render(root, state, actions) {
       h('button', { class: 'btn btn-ghost btn-back', onclick: () => actions.go('title') }, '← 뒤로'),
       h('h2', {}, `도트 갤러리 (×${scale})`)),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '캐릭터 — 대기 · 공격'),
-      h('div', { class: 'gallery-grid' }, Object.values(CHARACTERS).map(c => card(spriteKeyForCharacter(c.id), c.name, scale, true)))),
+      h('div', { class: 'gallery-grid' }, Object.values(CHARACTERS).map(c => (SPRITES[c.id] ? card(c.id, c.name, scale, true) // no art yet: emoji
+        : h('figure', { class: 'gallery-card' }, h('div', { class: 'gallery-sprites' }, CHAR_EMOJI[c.id]), h('figcaption', {}, c.name)))))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '몬스터'),
       h('div', { class: 'gallery-grid' }, enemies(MONSTERS))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),

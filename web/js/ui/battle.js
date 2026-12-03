@@ -5,7 +5,7 @@ import { comboCapOf } from '../combat.js';
 import { hookItems, equipId, weaponOf, SLOTS } from '../run.js';
 import { getPower, powerUsesLeft } from '../powers.js';
 import { h, ja, bar, zoneLabel, ZONES, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
-import { spriteEl, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
+import { spriteEl, characterEl, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
 import { potentialText, potentialBlock, gradePill } from './potential_view.js';
 import { isTripleResonance } from '../potential.js';
 
@@ -70,11 +70,11 @@ export function render(root, state, actions) {
   const noTimer = ui.phase === 'ask' && !!(ui.noTimer || pfx.noTimer);
   const enemyKey = spriteKeyForEnemy(enemy.name);
   const heroBody = h('div', { class: 'fx-body', 'data-fx': 'player' },
-    spriteEl(spriteKeyForCharacter(run.character), { scale: 3 }));
+    characterEl(run.character, { scale: 3 }));
   const enemyBody = h('div', { class: `fx-body ${enemy.boss ? 'is-boss' : ''}`, 'data-fx': 'enemy' },
     enemyKey ? spriteEl(enemyKey, { scale: 3 }) // old saves: lookup by name, emoji if unknown
       : h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji));
-  // Per-zone character charges (mage barrier / rogue dodge), shown like the revive tag.
+  // Per-zone character charges (mage barrier / rogue dodge) and slime absorb stacks, shown like the revive tag.
   const charge = (n, label, icon, title) => (n > 0 ? h('span', { class: 'tag tag-gold', title, 'aria-label': `${title} ${n}` },
     h('span', { class: 'hide-xs' }, `${label} `), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, icon), String(n)) : null);
   const t = combo >= 10 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
@@ -84,7 +84,8 @@ export function render(root, state, actions) {
       heroBody,
       h('div', { class: 'f-info' },
         h('div', { class: 'f-name' }, ch.name, player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활', 'aria-label': `남은 부활 ${player.revivesLeft}` }, h('span', { class: 'hide-xs' }, '부활 '), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, '💀'), String(player.revivesLeft)) : null,
-          charge(player.barriersLeft, '방벽', '🛡', '이번 구역에 남은 마력 방벽'), charge(player.dodgesLeft, '회피', '💨', '이번 구역에 남은 회피'), pending),
+          charge(player.barriersLeft, '방벽', '🛡', '이번 구역에 남은 마력 방벽'), charge(player.dodgesLeft, '회피', '💨', '이번 구역에 남은 회피'),
+          charge(Number.isInteger(view.absorbStacks) ? view.absorbStacks : 0, '흡수', '🟢', `흡수 중첩 (다음 정답 데미지 +${Math.round((ch.absorbMul || 0) * 100)}%씩)`), pending),
         bar(player.hp, player.maxHp, 'hp-player'),
         h('div', { class: 'f-stat' }, `공격 ${player.atk}`))),
     h('div', { class: `combo ${combo >= 3 ? 'hot' : ''} tier-${t} ${combo ? '' : 'is-zero'}`, 'aria-label': `콤보 ${combo}` },

@@ -5,28 +5,32 @@ import { B } from './balance.js';
 //   typeMul — {questionType: mul} on correct-answer damage (combat.answer);
 //   barriersPerZone — N damage instances per zone are negated (player.barriersLeft, refilled on entering a zone);
 //   dodgesPerZone — N enemy attacks after a wrong/timeout per zone miss (player.dodgesLeft, refilled the same way);
-//   firstStrikeMul — damage multiplier when the first question of a battle is answered correctly (battle.turns === 0).
-const DEFAULTS = { goldMul: 1, priceMul: 1, typeMul: {}, barriersPerZone: 0, dodgesPerZone: 0, firstStrikeMul: 1 };
+//   firstStrikeMul — damage multiplier when the first question of a battle is answered correctly (battle.turns === 0);
+//   atkMul — base attack multiplier (run.js: round((baseAtk + (level−1)×atkPerLevel) × atkMul), at start and on every
+//     level-up; flat meta-unlock / item atk is not scaled);
+//   extraSpins — extra slot spins per merchant visit (run.js openMerchant);
+//   cannonEvery / cannonMul — "대포 사격": a correct answer that brings the combo to a multiple of cannonEvery adds a
+//     flat hit of round(atk × cannonMul) (combat.answer, result.cannon); 0 = none;
+//   absorbMax / absorbMul — "흡수": each wrong/timeout that actually deals damage adds a stack (battle.absorbStacks,
+//     at most absorbMax, per battle); the next correct answer deals × (1 + absorbMul × stacks) and clears them.
+const DEFAULTS = { goldMul: 1, priceMul: 1, typeMul: {}, barriersPerZone: 0, dodgesPerZone: 0, firstStrikeMul: 1,
+  atkMul: 1, extraSpins: 0, cannonEvery: 0, cannonMul: 0, absorbMax: 0, absorbMul: 0 };
 const withDefaults = (c) => ({ ...DEFAULTS, ...c });
 
+// Insertion order = select-screen order (keys 1–8).
 const LIST = {
   adventurer: {
-    id: 'adventurer', name: '모험가',
-    desc: '균형 잡힌 기본 캐릭터. 층마다 힌트를 1번 쓸 수 있다.',
+    id: 'adventurer', name: '전사', // id kept from the old 모험가 so saves load
+    desc: '균형 잡힌 기본 전사. 층마다 힌트를 1번 쓸 수 있다.',
     hpMul: 1, timeMul: 1, hintsPerFloor: 1, revives: 0,
     comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
   },
-  skeleton: {
-    id: 'skeleton', name: '스켈레톤',
-    desc: '체력 ×0.75. 콤보 데미지가 크고, 한 번 부활한다(최대 체력 50%).',
-    hpMul: 0.75, timeMul: 1, hintsPerFloor: 0, revives: 1,
-    comboBonus: 0.25, comboCap: 3.0, wrongNoteBonus: 1,
-  },
-  robot: {
-    id: 'robot', name: '안드로이드',
-    desc: '학습 회로를 단 안드로이드. 제한 시간이 1.5배. 오답노트 문제를 맞히면 데미지와 경험치가 2배.',
-    hpMul: 1, timeMul: 1.5, hintsPerFloor: 0, revives: 0,
-    comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 2,
+  archer: {
+    id: 'archer', name: '궁수',
+    desc: '전투의 첫 문제를 맞히면 선제 사격으로 데미지 ×2. 제한 시간 ×1.2.',
+    hpMul: 1, timeMul: 1.2, hintsPerFloor: 0, revives: 0,
+    comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
+    firstStrikeMul: 2,
   },
   mage: {
     id: 'mage', name: '마법사',
@@ -42,13 +46,33 @@ const LIST = {
     comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
     goldMul: 1.25, priceMul: 0.9, dodgesPerZone: 1,
   },
-  archer: {
-    id: 'archer', name: '궁수',
-    desc: '전투의 첫 문제를 맞히면 선제 사격으로 데미지 ×2. 제한 시간 ×1.2.',
-    hpMul: 1, timeMul: 1.2, hintsPerFloor: 0, revives: 0,
+  pirate: {
+    id: 'pirate', name: '해적',
+    desc: '체력 ×1.1. 얻는 골드 +30%, 상인 슬롯 기계를 방문마다 1번 더 돌린다. 콤보가 5의 배수가 될 때마다 대포 사격(공격력 50% 추가 피해).',
+    hpMul: 1.1, timeMul: 1, hintsPerFloor: 0, revives: 0,
     comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
-    firstStrikeMul: 2,
+    goldMul: 1.3, extraSpins: 1, cannonEvery: 5, cannonMul: 0.5, // hpMul 1.1 added for balance (combo 5 is rare)
+  },
+  skeleton: {
+    id: 'skeleton', name: '스켈레톤',
+    desc: '체력 ×0.75. 콤보 데미지가 크고, 한 번 부활한다(최대 체력 50%).',
+    hpMul: 0.75, timeMul: 1, hintsPerFloor: 0, revives: 1,
+    comboBonus: 0.25, comboCap: 3.0, wrongNoteBonus: 1,
+  },
+  robot: {
+    id: 'robot', name: '안드로이드',
+    desc: '학습 회로를 단 안드로이드. 제한 시간이 1.5배. 오답노트 문제를 맞히면 데미지와 경험치가 2배.',
+    hpMul: 1, timeMul: 1.5, hintsPerFloor: 0, revives: 0,
+    comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 2,
+  },
+  slime_hero: {
+    id: 'slime_hero', name: '슬라임',
+    desc: '체력 ×1.3, 공격력 ×0.75. 오답·시간 초과로 피해를 받을 때마다 흡수(최대 3중첩): 다음 정답 데미지 +20%/중첩.',
+    hpMul: 1.3, timeMul: 1, hintsPerFloor: 0, revives: 0,
+    comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
+    atkMul: 0.75, absorbMax: 3, absorbMul: 0.2, // tuned from the spec's 1.4 / 0.8 (balance sim)
   },
 };
 
 export const CHARACTERS = Object.fromEntries(Object.entries(LIST).map(([k, c]) => [k, withDefaults(c)]));
+export const CHARACTER_ORDER = Object.keys(LIST);

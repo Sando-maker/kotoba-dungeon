@@ -144,6 +144,10 @@ export function withRng(run, fn) {
 // Per-zone character charges (mage barrier, rogue dodge): full on a new run and on entering the next zone.
 export const zoneCharges = (ch) => ({ barriersLeft: ch.barriersPerZone || 0, dodgesLeft: ch.dodgesPerZone || 0 });
 
+// Base attack at a level for a character: round((baseAtk + (level−1)×atkPerLevel) × atkMul). Flat atk from meta unlocks
+// is added on top and never scaled; level-ups add the difference between consecutive levels (so atkMul 1 → +atkPerLevel).
+export const baseAtkAt = (level, ch) => Math.round((B.baseAtk + (level - 1) * B.atkPerLevel) * (ch && Number.isFinite(ch.atkMul) ? ch.atkMul : 1));
+
 export function newRun(characterId, startZone, meta, seed) {
   const ch = CHARACTERS[characterId];
   const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
@@ -152,7 +156,7 @@ export function newRun(characterId, startZone, meta, seed) {
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
     character: characterId, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
-    player: { hp: maxHp, maxHp, atk: B.baseAtk + (level - 1) * B.atkPerLevel + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
+    player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
@@ -187,11 +191,12 @@ export function gainExp(run, n) {
   let { level, exp } = run;
   const p = run.battle ? run.battle.player : run.player;
   let { maxHp, atk, hp } = p;
+  const ch = CHARACTERS[run.character];
   exp += n;
   while (exp >= B.expToNext(level)) {
     exp -= B.expToNext(level);
     level += 1;
-    maxHp += B.hpPerLevel; atk += B.atkPerLevel;
+    maxHp += B.hpPerLevel; atk += baseAtkAt(level, ch) - baseAtkAt(level - 1, ch);
     hp = Math.min(maxHp, hp + B.hpPerLevel);
   }
   const player = { ...p, maxHp, atk, hp };
@@ -264,9 +269,11 @@ export function chooseReward(run, itemId) {
 }
 
 // Merchant visit after floor B.merchantFloor (floor stays until shop.leaveMerchant): stock rolled now and saved,
-// so a reload never re-rolls it; spins = B.merchantSpins + Σ extraSpins hooks.
+// so a reload never re-rolls it; spins = B.merchantSpins + character.extraSpins (pirate) + Σ extraSpins hooks.
 function openMerchant(run) {
-  const spinsLeft = B.merchantSpins + hookSum(hookItems(run), 'extraSpins', { run });
+  const ch = CHARACTERS[run.character];
+  const charSpins = ch && Number.isInteger(ch.extraSpins) ? ch.extraSpins : 0;
+  const spinsLeft = B.merchantSpins + charSpins + hookSum(hookItems(run), 'extraSpins', { run });
   return {
     ...run, status: 'merchant',
     ...withRng(run, (rng) => {

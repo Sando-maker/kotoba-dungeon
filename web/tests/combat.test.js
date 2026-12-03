@@ -218,7 +218,7 @@ test('characters: mage/rogue/archer exist with their fields; old ones get neutra
   assertEq([archer.firstStrikeMul, archer.timeMul], [2, 1.2]);
   assertEq([adventurer.priceMul, adventurer.barriersPerZone, adventurer.dodgesPerZone, adventurer.firstStrikeMul], [1, 0, 0, 1]);
   assertEq(adventurer.typeMul, {});
-  assertEq(Object.keys(CHARACTERS).length, 6);
+  assertEq(Object.keys(CHARACTERS).length, 8);
 });
 test('mage: kanji-type correct answers deal x1.3, other types x1, wrong (erased) hits not boosted', () => {
   const mage = CHARACTERS.mage;

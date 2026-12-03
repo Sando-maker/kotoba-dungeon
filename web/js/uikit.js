@@ -70,7 +70,7 @@ export function confirmStep(pick, screen, id, now) {
   return now - (Number(pick.at) || 0) < CONFIRM_GAP_MS ? 'wait' : 'go';
 }
 
-export const CHAR_EMOJI = { adventurer: '⚔️', skeleton: '💀', robot: '🤖', mage: '🔮', rogue: '🗡️', archer: '🏹' };
+export const CHAR_EMOJI = { adventurer: '⚔️', archer: '🏹', mage: '🔮', rogue: '🗡️', pirate: '🏴‍☠️', skeleton: '💀', robot: '🤖', slime_hero: '🟢' };
 export const KIND_ICON = { weapon: '🗡️', armor: '🛡️', accessory: '💍', tool: '🧪', ability: '✨', power: '🌟' };
 export const KIND_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구', tool: '도구', ability: '이능력', power: '권능' };
 

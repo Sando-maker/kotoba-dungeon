@@ -300,6 +300,8 @@ export function answerExtras(res, { fast = false, maxHpBefore = null, maxHpAfter
   }
   if (res.petrified && !res.correct && !res.killed && !res.evaded) out.push(['enemy', '석화 — 공격 불가', 'is-stone', null]);
   if (fast && res.correct) out.push(['enemy', '질풍!', 'is-hit', 'hermes_wings']);
+  if (res.absorbed) out.push(['enemy', `흡수 ×${res.absorbed}!`, 'is-hit', null]);
+  if (res.cannon) out.push(['enemy', `💥 대포 -${res.cannon}`, 'is-hit', null]);
   if (res.bolt) out.push(['enemy', `⚡ -${res.bolt}`, 'is-bolt', 'zeus_bolt']);
   if (res.burn) out.push(['enemy', `🔥 -${res.burn}`, 'is-burn', 'prometheus_fire']);
   if (res.endured) out.push(['player', '버텼다!', 'is-guard', 'undying_oath']);

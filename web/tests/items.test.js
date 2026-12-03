@@ -62,7 +62,7 @@ test('rollRewards weights commons over rares', () => {
 test('robot is now the Android; characters have goldMul', () => {
   assertEq(CHARACTERS.robot.name, '안드로이드');
   assert(CHARACTERS.robot.desc.includes('안드로이드'), 'desc');
-  for (const c of Object.values(CHARACTERS)) assertEq(c.goldMul, c.id === 'rogue' ? 1.25 : 1, c.id);
+  for (const c of Object.values(CHARACTERS)) assertEq(c.goldMul, { rogue: 1.25, pirate: 1.3 }[c.id] || 1, c.id);
 });
 test('armor and accessory catalog', () => {
   const armor = ITEMS.filter(i => i.kind === 'armor'), acc = ITEMS.filter(i => i.kind === 'accessory');

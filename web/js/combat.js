@@ -29,12 +29,12 @@ export function makeEnemy(zone, floor, rng) {
 // Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),
 // bombs (fuse_spirit, 0..MAX_BOMBS), aegisHits (athena_aegis: hits taken since the last block), petrifyTurns
 // (medusa_gaze: answers left with a petrified enemy), burnStacks (prometheus_fire, 0..BURN_MAX).
-// Character state: turns (answers so far; archer first strike when 0).
+// Character state: turns (answers so far; archer first strike when 0), absorbStacks (slime_hero 흡수, 0..absorbMax).
 // The mage barrier / rogue dodge charges live on the player (barriersLeft / dodgesLeft, refilled per zone by run.js).
 // Older saved battles lack some; answer() defaults them.
 export function startBattle(player, enemy) {
   return { player: { ...player }, enemy: { ...enemy }, combo: 0, question: null, log: [], startHp: player.hp, powerFx: {}, bombs: 0,
-    turns: 0, aegisHits: 0, petrifyTurns: 0, burnStacks: 0 };
+    turns: 0, aegisHits: 0, petrifyTurns: 0, burnStacks: 0, absorbStacks: 0 };
 }
 export const MAX_BOMBS = 3;
 export const BOMB_ATK_MUL = 3;
@@ -60,7 +60,11 @@ export const damageTaken = (atk, ownedItems, hookCtx) =>
 // answer — the enemy dies first, so a kill at any step means no enemy attack. A lethal hit is absorbed by
 // undying_oath (hp 1), else a revive, else rewind_hand (hp = battle.startHp), else hades_pact (hp ceil(50%), then
 // maxHp −20% for the rest of the run), else death.
-// Correct answers are scaled by character.typeMul[item.type] and, on a battle's first question, firstStrikeMul.
+// Correct answers are scaled by character.typeMul[item.type], on a battle's first question by firstStrikeMul, and by
+// slime_hero's absorb (1 + absorbMul × stacks; the stacks are then cleared, result.absorbed = stacks used). A wrong /
+// timeout hit that actually deals damage (> 0, after every guard) adds one absorb stack, capped at absorbMax.
+// Pirate cannon (character.cannonEvery): when a correct answer's combo steps reach a multiple of cannonEvery, one flat
+// extra hit of round(atk × cannonMul) right after the main hit(s), skipped if the enemy is already dead (result.cannon).
 // Before the enemy attack lands: a petrified enemy (medusa_gaze) does not attack at all, then void_moment evasion,
 // then athena_aegis (blocks when AEGIS_EVERY − 1 hits were taken since the last block), then the rogue's dodge
 // (player.dodgesLeft), then the mage barrier (player.barriersLeft); aegis, dodge and barrier only act on a hit that
@@ -90,11 +94,15 @@ export function answer(battle, choiceIndex, ctx) {
   const result = { correct, damageDealt: 0, damageTaken: 0, reflected: 0, killed: false, died: false, revived: false, expMul: 1,
     hits: [], extraHits: 0, bombDamage: 0, evaded: false, endured: false, rewound: false, powersUsed: [],
     firstStrike: false, dodged: false, barrier: false, healed: 0,
-    bolt: 0, aegis: false, petrified: petrify > 0, burn: 0, hades: false };
+    bolt: 0, aegis: false, petrified: petrify > 0, burn: 0, hades: false, cannon: 0, absorbed: 0 };
   const typeMul = correct && item && character.typeMul && Number.isFinite(character.typeMul[item.type]) ? character.typeMul[item.type] : 1;
   const strikeMul = correct && turns === 0 && Number.isFinite(character.firstStrikeMul) ? character.firstStrikeMul : 1;
   result.firstStrike = strikeMul !== 1;
-  const charMul = typeMul * strikeMul;
+  const absorbMax = Number.isInteger(character.absorbMax) && character.absorbMax > 0 ? character.absorbMax : 0;
+  let absorbStacks = Math.min(absorbMax, int0(battle.absorbStacks));
+  const absorbMul = correct && absorbStacks > 0 ? 1 + (Number.isFinite(character.absorbMul) ? character.absorbMul : 0) * absorbStacks : 1;
+  if (correct) { result.absorbed = absorbStacks; absorbStacks = 0; }
+  const charMul = typeMul * strikeMul * absorbMul;
   let combo;
   const strike = (dmg) => { const d = Math.max(0, dmg); enemy.hp = Math.max(0, enemy.hp - d); result.damageDealt += d; return d; };
   // One attack at combo `c`: atk x comboMul x Π damageMul x wrong-note bonus; instakill hooks only on correct answers.
@@ -127,6 +135,11 @@ export function answer(battle, choiceIndex, ctx) {
       result.hits.push(second);
       combo += 1;
       log.push(`영겁의 정적: ${enemy.name}에게 ${second} 추가 데미지 (콤보 ${combo})`);
+    }
+    const every = Number.isInteger(character.cannonEvery) && character.cannonEvery > 0 ? character.cannonEvery : 0;
+    if (correct && every && Math.floor(combo / every) > Math.floor(battle.combo / every) && enemy.hp > 0) {
+      result.cannon = strike(Math.round(player.atk * character.cannonMul));
+      log.push(`대포 사격! ${enemy.name}에게 ${result.cannon} 데미지`);
     }
     if (correct && owned.has('zeus_bolt') && enemy.hp > 0) {
       // zeus_bolt: a flat extra strike, round(atk × ZEUS_BOLT_MUL), after the main hit(s).
@@ -189,6 +202,7 @@ export function answer(battle, choiceIndex, ctx) {
       const taken = rawTaken;
       result.damageTaken = taken;
       player.hp -= taken;
+      if (taken > 0 && absorbMax) absorbStacks = Math.min(absorbMax, absorbStacks + 1);
       if (taken > 0 && owned.has('athena_aegis')) aegisHits += 1;
       log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
       if (player.hp < 1) {
@@ -240,7 +254,7 @@ export function answer(battle, choiceIndex, ctx) {
     if (heal > 0) { player.hp += heal; result.healed = heal; log.push(`체력 ${heal} 회복`); }
   }
   return { battle: { ...battle, player, enemy, combo, question: null, log, powerFx: {}, bombs, turns: turns + 1,
-    aegisHits, petrifyTurns: Math.max(0, petrify - 1), burnStacks }, result };
+    aegisHits, petrifyTurns: Math.max(0, petrify - 1), burnStacks, absorbStacks }, result };
 }
 
 export function useTool(battle, itemId, rng) {

@@ -17,7 +17,9 @@ test('sprites: palette has at most 16 colours and one key per colour', () => {
 });
 
 test('sprites: 74 sprites (6 characters + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
-  assertEq(Object.keys(CHARACTERS).length, 6);
+  // 8 characters; pirate / slime_hero use their emoji until they get art (characterEl).
+  assertEq(Object.keys(CHARACTERS).length, 8);
+  assertEq(Object.keys(CHARACTERS).filter(id => SPRITES[id]).length, 6);
   assertEq(Object.keys(SPRITES).length, 6 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
   assertEq(Object.keys(SPRITES).length, 74);
 });
