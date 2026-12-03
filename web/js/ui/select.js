@@ -30,7 +30,7 @@ export function render(root, state, actions) {
       if (c.cannonEvery) tags.push(`대포 ${c.cannonEvery}콤보마다`);
       if (c.absorbMax) tags.push(`흡수 최대 ${c.absorbMax}`);
       return h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },
-        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, characterEl(id, { scale: 3, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
+        h('span', { class: 'char-sprite', 'aria-hidden': 'true' }, characterEl(id, { scale: 2, frame: on ? 'attack' : 'idle', className: 'sp-card' })),
         h('span', { class: 'char-name' }, h('kbd', {}, String(i + 1)), ' ', c.name),
         h('span', { class: 'char-desc' }, c.desc),
         h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));

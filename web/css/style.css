@@ -159,15 +159,14 @@ h2, h3 { margin: 0; }
 }
 .char-card:hover { border-color: var(--faint); }
 .char-card.is-on { border-color: var(--ember); background: linear-gradient(180deg, #3a2318, var(--stone)); box-shadow: 0 0 0 3px rgba(255, 138, 61, .2), 0 8px 24px rgba(0, 0, 0, .4); }
-.char-emoji { font-size: 40px; line-height: 1; }
-.char-sprite .char-emoji { display: flex; align-items: flex-end; justify-content: center; min-width: 96px; min-height: 96px; font-size: 56px; }
 .char-sprite { display: flex; align-items: flex-end; min-height: 96px; }
 .char-card.is-on .sp-card { filter: drop-shadow(0 0 6px rgba(255, 138, 61, .7)); }
 
 /* ---------- sprites on title / result ---------- */
-.title-party { display: flex; justify-content: center; align-items: flex-end; gap: 14px; margin-top: 14px; }
+.title-party { display: flex; justify-content: center; align-items: flex-end; margin-top: 14px; }
+.title-party > .sprite + .sprite { margin-left: -18px; } /* 48×48 canvases have side margins: overlap them */
 .sp-title { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .25)); }
-.result-hero { display: flex; justify-content: center; align-items: flex-end; height: 128px; }
+.result-hero { display: flex; justify-content: center; align-items: flex-end; height: 144px; }
 .sp-result { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .25)); }
 .sp-result.is-win { animation: hero-hop 1s steps(2) infinite; filter: drop-shadow(0 0 6px rgba(255, 226, 122, .85)) drop-shadow(0 0 1px #fff); }
 .sp-result.is-down { transform: rotate(90deg); filter: grayscale(1) brightness(.75); }
@@ -416,7 +415,6 @@ h2, h3 { margin: 0; }
 @media (max-width: 640px) {
   .char-grid { grid-template-columns: 1fr; }
   .char-card { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 10px 12px; }
-  .char-emoji { grid-row: 1 / 4; font-size: 36px; }
   .char-card { grid-template-columns: 72px 1fr; }
   .char-sprite { grid-row: 1 / 4; min-height: 0; }
   .sp-card { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
@@ -595,14 +593,14 @@ h2, h3 { margin: 0; }
 }
 
 @media (max-width: 420px) {
-  .sp-title, .sp-result { width: calc(var(--sw) * 3px) !important; height: calc(var(--sh) * 3px) !important; }
-  .title-party { gap: 6px; }
+  .sp-title, .sp-result { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
+  .title-party > .sprite + .sprite { margin-left: -32px; } /* five 96px heroines in ≤351px */
   .result-hero { height: 96px; }
 }
 @media (max-width: 420px) {
-  /* phones: ×2 integer scale (32×32 → 64px, bosses 48×48 → 96px) */
+  /* phones: ×2 integer scale (monsters 32×32 → 64px; characters and bosses 48×48 → 96px) */
   .arena .sprite { width: calc(var(--sw) * 2px) !important; height: calc(var(--sh) * 2px) !important; }
-  /* 80px holder: 64px sprites sit inside it; 96px bosses rise into the arena's reserved top padding, so layout never moves */
+  /* 80px holder: 64px sprites sit inside it; 96px characters/bosses rise into the arena's reserved top padding, so layout never moves */
   .arena { padding-top: 18px; }
   .fx-body { height: 80px; }
   .fx-body::before { width: 92px; height: 80px; }
@@ -825,7 +823,6 @@ h2, h3 { margin: 0; }
   .char-grid { grid-template-columns: 1fr 1fr; }
   .char-card { display: flex; align-items: flex-start; padding: 10px; }
   .char-sprite { min-height: 64px; }
-  .char-sprite .char-emoji { min-width: 64px; min-height: 64px; font-size: 40px; }
   .char-desc { font-size: .8rem; }
 }
 @media (max-width: 480px) {

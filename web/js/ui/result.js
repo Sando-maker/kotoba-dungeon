@@ -21,7 +21,7 @@ export function render(root, state, actions) {
   root.append(h('div', { class: `screen result-screen ${cleared ? 'is-clear' : 'is-dead'}` },
     h('header', { class: 'result-head' },
       h('div', { class: 'result-hero', 'aria-hidden': 'true' },
-        characterEl(run.character, { scale: 4, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
+        characterEl(run.character, { scale: 3, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
       h('div', { class: 'result-icon', 'aria-hidden': 'true' }, cleared ? '🏆' : '🪦'),
       h('h2', {}, cleared ? '던전 정복!' : '쓰러졌다…'),
       h('p', { class: 'note' }, `${ch.name} · 시작 ${zoneLabel(run.startZone)}`, Number.isFinite(run.gold) ? ` · 💰 남은 골드 ${run.gold}` : '')),

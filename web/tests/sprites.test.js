@@ -2,6 +2,7 @@ import { test, assert, assertEq } from './harness.js';
 import { MONSTERS, BOSSES } from '../js/combat.js';
 import { CHARACTERS } from '../js/characters.js';
 import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
+import { CHARACTER_SPRITES } from '../js/sprites/characters.js';
 import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
 import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
 import { SYMBOLS } from '../js/slots.js';
@@ -9,19 +10,20 @@ import { render as renderGallery } from '../js/ui/sprites.js';
 
 const enemyNames = (pools) => pools.flat().map(([name]) => name);
 
-test('sprites: palette has at most 16 colours and one key per colour', () => {
-  assert(PALETTE.length >= 2 && PALETTE.length <= 16, `palette size ${PALETTE.length}`);
+test('sprites: palette has at most 32 colours and one key per colour', () => {
+  assert(PALETTE.length >= 2 && PALETTE.length <= 32, `palette size ${PALETTE.length}`);
+  for (const c of PALETTE) assert(/^#[0-9a-f]{6}$/.test(c), c);
+  assertEq(new Set(PALETTE).size, PALETTE.length, 'colours unique');
   assertEq(PALETTE_KEYS.length, PALETTE.length);
   assert(!PALETTE_KEYS.includes('.'), "'.' is reserved for transparent");
   assertEq(new Set(PALETTE_KEYS).size, PALETTE_KEYS.length, 'keys unique');
 });
 
-test('sprites: 74 sprites (6 characters + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
-  // 8 characters; pirate / slime_hero use their emoji until they get art (characterEl).
+test('sprites: 76 sprites (8 characters + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
   assertEq(Object.keys(CHARACTERS).length, 8);
-  assertEq(Object.keys(CHARACTERS).filter(id => SPRITES[id]).length, 6);
-  assertEq(Object.keys(SPRITES).length, 6 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
-  assertEq(Object.keys(SPRITES).length, 74);
+  assertEq(Object.keys(CHARACTERS).filter(id => SPRITES[id]).length, 8);
+  assertEq(Object.keys(SPRITES).length, 8 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
+  assertEq(Object.keys(SPRITES).length, 76);
 });
 
 test('sprites: every frame is exactly h rows of w palette chars', () => {
@@ -88,7 +90,7 @@ test('sprites: spriteEl is pixelated and integer-scaled', () => {
 });
 
 // Sprites added with the merchant/powers update: strict geometry, palette and outline rules.
-const NEW_CHARS = ['mage', 'rogue', 'archer'];
+const NEW_CHARS = Object.keys(CHARACTERS); // all 8, redrawn at 48x48
 const NEW_MONSTERS = ['달팽이', '두더지', '나무 정령', '미믹 상자', '해골 기사', '하피',
   '반딧불 도깨비불', '이끼 거북', '젤리 문어', '가시 고슴도치', '늑대인간', '오크 전사', '사티로스', '가고일',
   '리치', '키메라', '그림자 암살자', '수정 골렘'];
@@ -96,14 +98,35 @@ const NEW_BOSSES = ['거대 달팽이 여왕', '용암 마인', '미노타우로
 const newKeys = () => [...NEW_CHARS.map(spriteKeyForCharacter), ...[...NEW_MONSTERS, ...NEW_BOSSES].map(spriteKeyForEnemy),
   ...POWERS.map(p => spriteKeyForPower(p.id)), ...SYMBOLS.map(spriteKeyForSymbol), 'item_awaken_stone'];
 
-test('sprites: new characters have their own 32x32 sprite (idle x2 + attack)', () => {
+test('sprites: every character has its own 48x48 sprite (idle x2 + attack), frames all different', () => {
+  assertEq(Object.keys(CHARACTER_SPRITES), Object.keys(CHARACTERS), 'same ids, same order');
   for (const id of NEW_CHARS) {
     assertEq(spriteKeyForCharacter(id), id);
     const s = SPRITES[id];
-    assertEq([s.w, s.h], [32, 32], id);
+    assertEq([s.w, s.h], [48, 48], id);
     assertEq(s.frames.idle.length, 2); assertEq(s.frames.attack.length, 1);
-    assert(s.frames.attack[0].join('') !== s.frames.idle[0].join(''), `${id} attack differs`);
+    const [a, b] = s.frames.idle.map(f => f.join(''));
+    const atk = s.frames.attack[0].join('');
+    assert(a !== b, `${id} idle frames differ`);
+    assert(atk !== a && atk !== b, `${id} attack differs`);
   }
+});
+test('sprites: 48x48 characters use the extended palette (skin/hair ramps) and fill the canvas like chibi figures', () => {
+  for (const id of NEW_CHARS) {
+    const rows = SPRITES[id].frames.idle[0];
+    const used = new Set(rows.join('').replace(/\./g, ''));
+    assert(used.size >= 8, `${id} uses only ${used.size} colours`);
+    assert([...used].some(c => PALETTE_KEYS.indexOf(c) >= 16), `${id} uses an added colour`);
+    const filled = rows.map(r => /[^.]/.test(r));
+    const top = filled.indexOf(true), bottom = filled.lastIndexOf(true);
+    assert(bottom >= 44 && bottom <= 46, `${id} stands on the floor (row ${bottom})`);
+    assert(bottom - top >= 28, `${id} is tall enough (${bottom - top + 1} rows)`);
+  }
+});
+test('sprites: palette extension keeps the original 16 colours at their indices (old sprites unchanged)', () => {
+  assertEq(PALETTE.slice(0, 16), ['#140c1c', '#2b2238', '#544463', '#8f7fa3', '#efe6d6', '#4a2b26', '#8b5236', '#d99a66',
+    '#f07c2e', '#ffd56b', '#8e2433', '#e0475a', '#2b6a3c', '#62c45a', '#2f5aa8', '#7fd6ff']);
+  assertEq(PALETTE_KEYS.slice(0, 16), '0123456789abcdef');
 });
 test('sprites: new monsters resolve by name (32x32), new bosses 48x48', () => {
   for (const n of NEW_MONSTERS) { const k = spriteKeyForEnemy(n); assert(k && SPRITES[k], n); assertEq([SPRITES[k].w, SPRITES[k].h], [32, 32], n); }

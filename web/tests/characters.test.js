@@ -214,21 +214,23 @@ test('select screen: 8 cards in order, keys 1-8 pick them, 9 does nothing', () =
   const cards = [...root.querySelectorAll('.char-card')];
   assertEq(cards.length, 8);
   assertEq(cards.map(c => c.querySelector('.char-name').textContent.replace(/^\d\s*/, '')), ORDER.map(id => CHARACTERS[id].name));
-  for (const c of cards) assert(c.querySelector('.sprite, .char-emoji'), 'each card has a sprite or emoji');
+  cards.forEach((c, i) => assertEq(c.querySelector('.sprite').dataset.sprite, ORDER[i], 'each card shows its own sprite'));
   assertEq(cards.filter(c => c.getAttribute('aria-checked') === 'true').length, 1);
   assert(cards[4].classList.contains('is-on'), 'pirate selected');
   for (let i = 1; i <= 9; i++) keys({ code: `Digit${i}`, key: String(i) });
   assertEq(picked, ORDER);
   assert(root.querySelector('.sticky-cta').textContent.includes('해적'));
 });
-test('characterEl: every character renders (own sprite, else its emoji); unknown ids do not crash', () => {
+test('characterEl: every character renders its own 48x48 sprite (no emoji fallback); unknown ids fall back to 전사', () => {
   for (const id of ORDER) {
-    assert(CHAR_EMOJI[id], `emoji ${id}`);
+    assert(CHAR_EMOJI[id], `emoji ${id}`); // still used in text labels
     const el = characterEl(id, { scale: 2 });
-    assert(el.classList.contains('sprite') || (el.classList.contains('char-emoji') && el.textContent === CHAR_EMOJI[id]), id);
+    assert(el.classList.contains('sprite'), id);
+    assertEq(el.dataset.sprite, id);
+    assertEq(el.style.width, '96px', id);
   }
   assertEq(CHAR_EMOJI.pirate, '🏴‍☠️'); assertEq(CHAR_EMOJI.slime_hero, '🟢');
-  assert(characterEl('nobody', {}), 'unknown id');
+  assertEq(characterEl('nobody', {}).dataset.sprite, 'adventurer', 'unknown id');
 });
 test('fx: cannon and absorb show floating labels', () => {
   const labels = answerExtras({ correct: true, cannon: 5, absorbed: 2, hits: [10] }).map(x => x[1]).join('|');

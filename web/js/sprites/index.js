@@ -9,7 +9,7 @@ import { SYMBOL_SPRITES } from './symbols.js';
 import { MYTHIC_MONSTER_SPRITES, MYTHIC_BOSS_SPRITES } from './mythic.js';
 import { GREEK_POWER_SPRITES } from './greek.js';
 import { ITEM_SPRITES } from './items.js';
-import { h, CHAR_EMOJI } from '../uikit.js';
+import { h } from '../uikit.js';
 
 const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
 export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
@@ -32,12 +32,8 @@ const ENEMY_KEYS = {
 };
 
 export function spriteKeyForCharacter(id) { return CHARACTER_SPRITES[id] ? id : 'adventurer'; }
-// A character's own sprite (spriteEl opts), or — until it has art — its emoji in a span.char-emoji (never throws).
-export function characterEl(id, opts = {}) {
-  if (CHARACTER_SPRITES[id]) return spriteEl(id, opts);
-  return h('span', { class: `char-emoji ${opts.className || ''}`.trim(), 'data-char': id, role: opts.label ? 'img' : null,
-    'aria-label': opts.label || null, 'aria-hidden': opts.label ? null : 'true' }, CHAR_EMOJI[id] || CHAR_EMOJI.adventurer);
-}
+// A character's own 48×48 sprite (spriteEl opts); unknown ids fall back to 전사 (never throws).
+export function characterEl(id, opts = {}) { return spriteEl(spriteKeyForCharacter(id), opts); }
 // Power spirit (powers.js id) -> 'power_<id>'; slot symbol (slots.js SYMBOLS) -> 'slot_<symbol>'; unknown -> null.
 export function spriteKeyForPower(id) { return ALL_POWER_SPRITES[`power_${id}`] ? `power_${id}` : null; }
 export function spriteKeyForSymbol(sym) { return SYMBOL_SPRITES[`slot_${sym}`] ? `slot_${sym}` : null; }

@@ -1,6 +1,7 @@
-// One shared 16-colour palette for every sprite (top-left light, warm torchlight accents).
+// One shared palette for every sprite (top-left light, warm torchlight accents): the original 16 colours
+// (indices 0–f, unchanged) + 16 added for the 48×48 characters (skin, hair and cloth ramps). Max 32.
 // Grids are strings: '.' = transparent, any other char = index into PALETTE via PALETTE_KEYS.
-export const PALETTE_KEYS = '0123456789abcdef';
+export const PALETTE_KEYS = '0123456789abcdefghijklmnopqrstuv';
 export const PALETTE = [
   '#140c1c', // 0 outline
   '#2b2238', // 1 deep purple (shadow, dark cloth)
@@ -18,6 +19,22 @@ export const PALETTE = [
   '#62c45a', // d green
   '#2f5aa8', // e blue
   '#7fd6ff', // f cyan glow
+  '#f9dcc4', // g skin light
+  '#eeb594', // h skin shade
+  '#f2899b', // i blush / pink highlight
+  '#1c2650', // j navy dark
+  '#5b8fe0', // k light blue
+  '#4b2a7a', // l dark violet
+  '#8a55c9', // m violet
+  '#c9a2f0', // n lilac
+  '#123a40', // o dark teal
+  '#23817a', // p teal
+  '#5cc9b4', // q light teal
+  '#ffffff', // r white (eye shine, glints)
+  '#dfe4ee', // s steel light
+  '#97a1b8', // t steel
+  '#4d566e', // u steel dark
+  '#b4ef80', // v light green
 ];
 
 // ---- frame helpers (used by the sprite data modules) ----

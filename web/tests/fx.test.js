@@ -231,16 +231,16 @@ import * as selectScreen from '../js/ui/select.js';
 import * as resultScreen from '../js/ui/result.js';
 import * as titleScreen from '../js/ui/title.js';
 import { defaultMeta } from '../js/meta.js';
-test('screens: title shows three sprites, select one per card (8 characters), result the hero (down vs win)', () => {
+test('screens: title shows the five heroines, select one per card (8 characters), result the hero (down vs win)', () => {
   const meta = { ...defaultMeta(), placementDone: true };
   const a = { setKeys: noop };
   let root = h('div');
   titleScreen.render(root, { meta, run: null }, a);
-  assertEq(root.querySelectorAll('.title-party .sprite').length, 3);
+  assertEq([...root.querySelectorAll('.title-party .sprite')].map(e => e.dataset.sprite), ['archer', 'mage', 'adventurer', 'rogue', 'pirate']);
   root = h('div');
   selectScreen.render(root, { meta, sel: { character: 'robot', zone: 0 } }, a);
   assertEq(root.querySelectorAll('.char-card').length, 8);
-  for (const c of root.querySelectorAll('.char-card')) assert(c.querySelector('.sprite, .char-emoji'), 'sprite or emoji fallback');
+  for (const c of root.querySelectorAll('.char-card')) assert(c.querySelector('.sprite'), 'sprite on every card');
   assertEq(root.querySelectorAll('.char-card .sprite.is-attack').length, 1, 'only the selected card attacks');
   for (const [status, cls] of [['dead', 'is-down'], ['cleared', 'is-win']]) {
     root = h('div');
