@@ -41,7 +41,8 @@ test('roster: 전사 keeps the old adventurer stats; new fields default to neutr
 test('roster: pirate and slime_hero numbers', () => {
   const p = CHARACTERS.pirate, s = CHARACTERS.slime_hero;
   assertEq([p.hpMul, p.goldMul, p.extraSpins, p.cannonEvery, p.cannonMul], [1.1, 1.3, 1, 5, 0.5]); // hpMul 1.1: balance
-  assertEq([s.hpMul, s.atkMul, s.absorbMax, s.absorbMul], [1.3, 0.75, 3, 0.2]); // tuned from the spec's 1.4 / 0.8
+  assertEq([s.hpMul, s.atkMul, s.absorbMax, s.absorbMul], [1.25, 0.75, 3, 0.2]); // tuned from the spec's 1.4 / 0.8; hpMul 1.3→1.25 offsets evolution
+  assertEq(CHARACTERS.robot.hpMul, 0.9, 'robot hpMul 1→0.9 offsets evolution (balance sim)');
 });
 
 // ---------- pirate ----------

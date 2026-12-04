@@ -1,6 +1,7 @@
 // App shell: owns state, screen switching (go), persistence and battle orchestration.
 import { B } from './balance.js';
 import { CHARACTERS, HUMAN_CLASSES, isGender } from './characters.js';
+import { characterAt, evolvedAcross, formName } from './evolution.js';
 import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
@@ -141,7 +142,7 @@ function itemById(id, zoneHint) {
 
 // ---------- battle ----------
 function timeLimitMs(run) {
-  const ch = CHARACTERS[run.character];
+  const ch = characterAt(run.character, run.level); // robot's timeMul rises with its evolution stage
   const mul = hookItems(run)
     .reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
   return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * 1000);
@@ -220,13 +221,14 @@ function onAnswer(idx) {
   const wasWrongNote = (state.meta.wrongNotes[item.id] || 0) > 0;
   const frac = idx === null ? undefined : answerFrac(state.ui, Date.now());
   const r = answer(run0.battle, idx, {
-    item, isWrongNote: wasWrongNote, character: CHARACTERS[run0.character],
+    item, isWrongNote: wasWrongNote, character: characterAt(run0.character, run0.level), // evolution stage at answer time
     ownedItems: hookItems(run0), powerUses: run0.powerUses, answerFrac: frac,
   });
   // hermes_wings' quick bonus (same rule as its damageMul hook), shown as "질풍!"
   const fast = r.result.correct && (run0.powers || []).includes('hermes_wings') && HERMES_FAST_MUL > 1 && Number.isFinite(frac) && frac <= 0.5;
   const maxHpBefore = run0.battle.player.maxHp;
   const run = onAnswered(run0, r, item);
+  const evolved = evolvedAcross(run0.character, run0.level, run.level); // new stage (6 / 12 crossed) or 0
   state.meta = recordAnswer(state.meta, item.id, r.result.correct);
   state.run = run;
   const ended = run.status === 'dead' || run.status === 'cleared';
@@ -237,10 +239,11 @@ function onAnswer(idx) {
   const autoMs = feedbackDelayMs(r.result, idx);
   state.ui = {
     ...withoutBossIntro(state.ui), phase: 'feedback', toast: null, autoMs, autoPaused: false,
-    feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level, maxHpBefore },
+    feedback: { item, question: q, chosen: idx, correct: r.result.correct, result: r.result, view: r.battle, wasWrongNote, levelUp: run.level > run0.level, evolved, maxHpBefore },
   };
   render();
-  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level, run0.powers || [], { fast, maxHpBefore, maxHpAfter: r.battle.player.maxHp });
+  playAnswerFx(r.result, r.battle.combo, run.level > run0.level, run.level, run0.powers || [], { fast, maxHpBefore, maxHpAfter: r.battle.player.maxHp,
+    evolve: evolved ? { name: CHARACTERS[run.character].name, form: formName(run.character, evolved) } : null });
   if (autoMs !== null) {
     if (document.hidden && !r.result.correct) state.ui.autoPaused = true;
     else later(advance, autoMs);
@@ -254,7 +257,8 @@ function playAnswerFx(res, combo, levelUp, level, powers, extra = {}) {
   if (!stage) return;
   if (res.correct) fx.playCorrect(stage, { damage: res.damageDealt, combo, killed: res.killed });
   else fx.playWrong(stage, { damage: res.damageTaken, dealt: res.damageDealt, killed: res.killed });
-  if (levelUp) fx.playLevelUp(stage, level);
+  if (extra.evolve) fx.playEvolve(stage, extra.evolve); // replaces the level-up effect (same window)
+  else if (levelUp) fx.playLevelUp(stage, level);
   if (res.revived) fx.playRevive(stage);
   fx.playAnswerExtras(stage, res, { powers, ...extra });
 }
@@ -685,7 +689,7 @@ async function debugBoot(screen) {
   go('title');
 }
 
-// ?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|revive|boss> replays one effect through the
+// ?debug=battle&fx=<correct|combo|kill|wrong|timeout|levelup|evolve|revive|boss> replays one effect through the
 // real answer path every 2.6 s. &freeze=<ms> instead plays it once and pauses everything <ms> after it
 // starts (for mid-effect screenshots); &delay=<ms> waits before playing; &motion=reduce forces reduced motion.
 function debugFx(name, base, zd, p) {
@@ -698,6 +702,7 @@ function debugFx(name, base, zd, p) {
     if (name === 'kill') r = { ...r, battle: { ...r.battle, enemy: { ...b.enemy, hp: 1 } } };
     if (name === 'combo') r = { ...r, battle: { ...r.battle, combo: 9 } };
     if (name === 'levelup') r = { ...r, exp: B.expToNext(r.level) - 1 };
+    if (name === 'evolve') r = { ...r, level: 5, exp: B.expToNext(5) - 1 }; // &char=skeleton|slime_hero|robot: Lv5 → 6
     if (name === 'revive') r = { ...r, battle: { ...r.battle, player: { ...b.player, hp: 1, revivesLeft: 1 }, enemy: { ...r.battle.enemy, atk: 999 } } };
     if (name === 'boss') {
       state.run = nextQuestion(startFloor({ ...base, battle: null, floor: B.floorsPerZone }), zd, {});

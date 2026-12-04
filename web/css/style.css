@@ -577,6 +577,24 @@ h2, h3 { margin: 0; }
 .fx-body.fx-reviving > .sprite > img { visibility: hidden !important; }
 .fx-bones { position: absolute; inset: 0; z-index: 1; }
 .fx-bone { position: absolute; inset: 0; display: block; background-size: 100% 100%; image-rendering: pixelated; animation: bones 1s steps(10) both; }
+.fx-banner.fx-evolve {
+  top: 22%; color: #fff6c9; animation-duration: .78s;
+  background: linear-gradient(90deg, transparent, rgba(40, 60, 120, .94) 12%, rgba(40, 60, 120, .94) 88%, transparent);
+  border-color: #ffe27a;
+}
+.fx-evolve-burst {
+  position: absolute; left: 50%; bottom: 10%; width: 150px; height: 150px; margin-left: -75px; z-index: 2; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 18%, rgba(255, 240, 160, .85) 30%, rgba(255, 226, 122, .35) 52%, transparent 70%),
+    repeating-conic-gradient(rgba(255, 255, 255, .55) 0 8deg, transparent 8deg 30deg);
+  mix-blend-mode: screen; animation: evolve-burst .6s steps(6) both;
+}
+.fx-body.fx-evolving > .sprite { animation: evolve-pop .6s steps(6) both; }
+@keyframes evolve-burst { 0% { transform: scale(.1); opacity: 1; } 45% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.25) rotate(20deg); opacity: 0; } }
+@keyframes evolve-pop {
+  0%, 30% { transform: scale(.6); filter: brightness(6) saturate(0); }
+  65% { transform: scale(1.12); filter: brightness(2); }
+  100% { transform: none; filter: none; }
+}
 
 /* a killed enemy stays gone until the reward screen */
 .fighter.dead .fx-body > .sprite, .fighter.dead .fx-body > .avatar { animation: vanish .12s steps(2) .2s both; }
@@ -650,6 +668,7 @@ h2, h3 { margin: 0; }
   .combo .combo-n { animation: none !important; }
   .fx-text { animation: none !important; transform: translateX(-50%); }
   .fx-banner { animation: none !important; transform: none; }
+  .fx-evolve-burst, .fx-body.fx-evolving > .sprite { animation: none !important; }
 }
 
 /* ---------- gold, equipment, powers (battle) ---------- */

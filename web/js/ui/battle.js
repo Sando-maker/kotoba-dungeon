@@ -5,7 +5,9 @@ import { comboCapOf } from '../combat.js';
 import { hookItems, equipId, weaponOf, SLOTS } from '../run.js';
 import { getPower, powerUsesLeft } from '../powers.js';
 import { h, ja, bar, zoneLabel, ZONES, KIND_ICON, questionHead, promptView, choiceGrid, choiceKey } from '../uikit.js';
-import { spriteEl, characterEl, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
+import { spriteEl, spriteKeyForEnemy, spriteKeyForPower } from '../sprites/index.js';
+import { runHeroEl } from './hero.js';
+import { characterAt, evolutionStage, formName, isEvolving } from '../evolution.js';
 import { potentialText, potentialBlock, gradePill } from './potential_view.js';
 import { isTripleResonance } from '../potential.js';
 
@@ -30,7 +32,9 @@ export function render(root, state, actions) {
   const view = fb ? fb.view : run.battle;
   const q = fb ? fb.question : view.question;
   const item = fb ? fb.item : (state.zones[run.zone] && state.zones[run.zone].items.find(i => i.id === q.itemId));
-  const ch = CHARACTERS[run.character];
+  const ch = characterAt(run.character, run.level); // stage abilities (evolution.js)
+  const stage = evolutionStage(run.character, run.level);
+  const heroName = formName(run.character, stage); // evolving characters show their current form
   const { player, enemy } = view;
   const combo = view.combo;
   const comboMul = Math.min(1 + combo * ch.comboBonus, comboCapOf(ch, hookItems(run)));
@@ -56,7 +60,9 @@ export function render(root, state, actions) {
   if (petrify > 0 && enemy.hp > 0) eClass.push('is-petrified');
   // Level-up / revive / boss entrance get a visual effect; the toast stays for screen readers.
   const fxToast = !!((res && res.revived) || (fb && fb.levelUp) || ui.bossIntro || ui.fxToast);
-  const toastText = res && res.revived ? '💀 부활했다!' : (fb && fb.levelUp ? `⬆️ 레벨 업! Lv ${run.level}` : ui.toast);
+  const toastText = res && res.revived ? '💀 부활했다!'
+    : (fb && fb.evolved ? `✨ ${CHARACTERS[run.character].name} 진화! → ${formName(run.character, fb.evolved)} (Lv ${run.level})`
+      : (fb && fb.levelUp ? `⬆️ 레벨 업! Lv ${run.level}` : ui.toast));
   ui.toast = null; // one-shot
   ui.bossIntro = false;
   ui.fxToast = false;
@@ -70,7 +76,7 @@ export function render(root, state, actions) {
   const noTimer = ui.phase === 'ask' && !!(ui.noTimer || pfx.noTimer);
   const enemyKey = spriteKeyForEnemy(enemy.name);
   const heroBody = h('div', { class: 'fx-body', 'data-fx': 'player' },
-    characterEl(run.character, { scale: 2, gender: run.gender })); // 48×48 → 96px (phones: also ×2)
+    runHeroEl(run, { scale: 2 })); // 48×48 → 96px (phones: also ×2); evolved form from run.level
   const enemyBody = h('div', { class: `fx-body ${enemy.boss ? 'is-boss' : ''}`, 'data-fx': 'enemy' },
     enemyKey ? spriteEl(enemyKey, { scale: 3 }) // old saves: lookup by name, emoji if unknown
       : h('div', { class: `avatar ${enemy.boss ? 'boss' : ''}`, 'aria-hidden': 'true' }, enemy.emoji));
@@ -83,7 +89,7 @@ export function render(root, state, actions) {
     h('div', { class: pClass.join(' ') },
       heroBody,
       h('div', { class: 'f-info' },
-        h('div', { class: 'f-name' }, ch.name, player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활', 'aria-label': `남은 부활 ${player.revivesLeft}` }, h('span', { class: 'hide-xs' }, '부활 '), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, '💀'), String(player.revivesLeft)) : null,
+        h('div', { class: 'f-name' }, h('span', { class: 'f-hero', title: isEvolving(run.character) ? `${ch.name} · ${stage}단계 (Lv 6·12에 진화)` : null }, heroName), player.revivesLeft > 0 ? h('span', { class: 'tag tag-gold', title: '남은 부활', 'aria-label': `남은 부활 ${player.revivesLeft}` }, h('span', { class: 'hide-xs' }, '부활 '), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, '💀'), String(player.revivesLeft)) : null,
           charge(player.barriersLeft, '방벽', '🛡', '이번 구역에 남은 마력 방벽'), charge(player.dodgesLeft, '회피', '💨', '이번 구역에 남은 회피'),
           charge(Number.isInteger(view.absorbStacks) ? view.absorbStacks : 0, '흡수', '🟢', `흡수 중첩 (다음 정답 데미지 +${Math.round((ch.absorbMul || 0) * 100)}%씩)`), pending),
         bar(player.hp, player.maxHp, 'hp-player'),

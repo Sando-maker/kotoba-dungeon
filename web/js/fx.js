@@ -129,7 +129,7 @@ function scatter(stage, body, delay) {
 }
 
 // ---- effects ----
-export const DUR = { correct: 700, kill: 940, wrong: 720, boss: 1800, levelUp: 750, revive: 1000 };
+export const DUR = { correct: 700, kill: 940, wrong: 720, boss: 1800, levelUp: 750, revive: 1000, evolve: 780 };
 
 export function playCorrect(stage, { damage = 0, combo = 0, killed = false } = {}) {
   const still = prefersReducedMotion();
@@ -191,6 +191,21 @@ export function playLevelUp(stage, level) {
   spawn(stage, p, node('fx-pillar'), 700);
   pulse(stage, p, 'fx-glow', 500);
   return DUR.levelUp;
+}
+
+// Evolution (evolution.js, a level-up crossing Lv 6 / 12): a light burst over the hero, the new form (already
+// rendered) flashes white and pops in, and a banner "<name> 진화! → <form>". Replaces playLevelUp for that answer and
+// fits the 0.8 s correct-answer window. Reduced motion: still banner + a short glow. Visual only (the toast announces it).
+export function playEvolve(stage, { name = '', form = '' } = {}) {
+  const still = prefersReducedMotion();
+  const p = role(stage, 'player');
+  spawn(stage, stage, node('fx-banner fx-evolve', `${name} 진화! → ${form}`, still), DUR.evolve);
+  if (still) { pulse(stage, p, 'fx-glow', 150); return DUR.evolve; }
+  spawn(stage, p, node('fx-evolve-burst'), 600);
+  spawn(stage, p, node('fx-pillar'), 700);
+  pulse(stage, p, 'fx-evolving', 600);
+  pulse(stage, p, 'fx-glow', 300, { delay: 450 });
+  return DUR.evolve;
 }
 
 // Skeleton revive: the sprite falls apart into horizontal slices, then they snap back.

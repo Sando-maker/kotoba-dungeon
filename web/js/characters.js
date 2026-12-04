@@ -13,6 +13,8 @@ import { B } from './balance.js';
 //     flat hit of round(atk × cannonMul) (combat.answer, result.cannon); 0 = none;
 //   absorbMax / absorbMul — "흡수": each wrong/timeout that actually deals damage adds a stack (battle.absorbStacks,
 //     at most absorbMax, per battle); the next correct answer deals × (1 + absorbMul × stacks) and clears them.
+// skeleton / robot / slime_hero evolve at Lv 6 and 12 (evolution.js: characterAt adds the stage's overrides; the values
+// here are stage 1).
 const DEFAULTS = { goldMul: 1, priceMul: 1, typeMul: {}, barriersPerZone: 0, dodgesPerZone: 0, firstStrikeMul: 1,
   atkMul: 1, extraSpins: 0, cannonEvery: 0, cannonMul: 0, absorbMax: 0, absorbMul: 0 };
 const withDefaults = (c) => ({ ...DEFAULTS, ...c });
@@ -55,20 +57,20 @@ const LIST = {
   },
   skeleton: {
     id: 'skeleton', name: '스켈레톤',
-    desc: '체력 ×0.75. 콤보 데미지가 크고, 한 번 부활한다(최대 체력 50%).',
+    desc: '체력 ×0.75. 콤보 데미지가 크고, 한 번 부활한다(최대 체력 50%). Lv 6·12에 진화 — 해골 왕(Lv 12)이 되면 부활 +1.',
     hpMul: 0.75, timeMul: 1, hintsPerFloor: 0, revives: 1,
     comboBonus: 0.25, comboCap: 3.0, wrongNoteBonus: 1,
   },
   robot: {
     id: 'robot', name: '안드로이드',
-    desc: '학습 회로를 단 안드로이드. 제한 시간이 1.5배. 오답노트 문제를 맞히면 데미지와 경험치가 2배.',
-    hpMul: 1, timeMul: 1.5, hintsPerFloor: 0, revives: 0,
+    desc: '학습 회로를 단 안드로이드. 체력 ×0.9. 제한 시간이 1.5배. 오답노트 문제를 맞히면 데미지와 경험치가 2배. Lv 6·12에 진화할 때마다 둘 다 조금씩 오른다.',
+    hpMul: 0.9, timeMul: 1.5, hintsPerFloor: 0, revives: 0, // hpMul 1 → 0.9 offsets the evolution bonuses (balance sim)
     comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 2,
   },
   slime_hero: {
     id: 'slime_hero', name: '슬라임',
-    desc: '체력 ×1.3, 공격력 ×0.75. 오답·시간 초과로 피해를 받을 때마다 흡수(최대 3중첩): 다음 정답 데미지 +20%/중첩.',
-    hpMul: 1.3, timeMul: 1, hintsPerFloor: 0, revives: 0,
+    desc: '체력 ×1.25, 공격력 ×0.75. 오답·시간 초과로 피해를 받을 때마다 흡수(최대 3중첩): 다음 정답 데미지 +20%/중첩. Lv 6·12에 진화할 때마다 최대 중첩 +1.',
+    hpMul: 1.25, timeMul: 1, hintsPerFloor: 0, revives: 0, // hpMul 1.3 → 1.25 offsets the evolution bonus (balance sim)
     comboBonus: B.comboBonus, comboCap: B.comboCap, wrongNoteBonus: 1,
     atkMul: 0.75, absorbMax: 3, absorbMul: 0.2, // tuned from the spec's 1.4 / 0.8 (balance sim)
   },

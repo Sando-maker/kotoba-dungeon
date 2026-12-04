@@ -2,6 +2,7 @@ import { B } from '../balance.js';
 import { CHARACTERS, CHARACTER_ORDER, HUMAN_CLASSES, otherGender } from '../characters.js';
 import { META_UNLOCKS } from '../meta.js';
 import { characterEl } from '../sprites/index.js';
+import { isEvolving, EVOLVE_LEVELS } from '../evolution.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
 
 const ORDER = CHARACTER_ORDER; // 전사 궁수 마법사 도적 해적 스켈레톤 안드로이드 슬라임 (keys 1–8)
@@ -30,6 +31,7 @@ export function render(root, state, actions) {
       if (c.extraSpins) tags.push(`슬롯 +${c.extraSpins}회`);
       if (c.cannonEvery) tags.push(`대포 ${c.cannonEvery}콤보마다`);
       if (c.absorbMax) tags.push(`흡수 최대 ${c.absorbMax}`);
+      if (isEvolving(id)) tags.push(`Lv ${EVOLVE_LEVELS.join('·')}에 진화`);
       const human = HUMAN_CLASSES.includes(id);
       const g = genderOf(id);
       const card = h('button', { class: `char-card ${on ? 'is-on' : ''}`, role: 'radio', 'aria-checked': on ? 'true' : 'false', onclick: () => actions.selChar(id) },

@@ -1,5 +1,6 @@
 import { CHARACTERS } from '../characters.js';
-import { characterEl } from '../sprites/index.js';
+import { runHeroEl } from './hero.js';
+import { evolutionStage, formName, isEvolving } from '../evolution.js';
 import { h, ja, ZONES, zoneLabel, TYPE_LABELS } from '../uikit.js';
 
 function solved(item) {
@@ -21,10 +22,10 @@ export function render(root, state, actions) {
   root.append(h('div', { class: `screen result-screen ${cleared ? 'is-clear' : 'is-dead'}` },
     h('header', { class: 'result-head' },
       h('div', { class: 'result-hero', 'aria-hidden': 'true' },
-        characterEl(run.character, { gender: run.gender, scale: 3, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
+        runHeroEl(run, { scale: 3, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
       h('div', { class: 'result-icon', 'aria-hidden': 'true' }, cleared ? '🏆' : '🪦'),
       h('h2', {}, cleared ? '던전 정복!' : '쓰러졌다…'),
-      h('p', { class: 'note' }, `${ch.name} · 시작 ${zoneLabel(run.startZone)}`, Number.isFinite(run.gold) ? ` · 💰 남은 골드 ${run.gold}` : '')),
+      h('p', { class: 'note' }, isEvolving(run.character) ? `${ch.name} (${formName(run.character, evolutionStage(run.character, run.level))})` : ch.name, ` · 시작 ${zoneLabel(run.startZone)}`, Number.isFinite(run.gold) ? ` · 💰 남은 골드 ${run.gold}` : '')),
     h('dl', { class: 'stats-strip stats-4' },
       h('div', {}, h('dt', {}, '도달'), h('dd', {}, `구역 ${run.zone} · ${run.floor}층`, h('small', {}, ZONES[run.zone].short))),
       h('div', {}, h('dt', {}, '레벨'), h('dd', {}, `Lv ${run.level}`)),

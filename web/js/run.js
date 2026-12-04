@@ -7,6 +7,7 @@
 //   otherwise merchant is absent or null. status 'reward': pendingRewards id[] + pendingPotentials {[weaponId]: potential}.
 import { B } from './balance.js';
 import { CHARACTERS, isGender } from './characters.js';
+import { evolutionStage, bonusRevives } from './evolution.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
@@ -158,7 +159,7 @@ export function newRun(characterId, startZone, meta, seed, gender = 'f') {
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
     character: characterId, gender: isGender(gender) ? gender : 'f', startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
-    player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives, hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
+    player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives + bonusRevives(characterId, evolutionStage(characterId, level)), hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
@@ -188,7 +189,8 @@ export function startFloor(run) {
   };
 }
 
-// battle.player is authoritative while fighting; run.player is kept in sync.
+// battle.player is authoritative while fighting; run.player is kept in sync. Evolution's extra revive (skeleton
+// stage 3) is added here when a level-up reaches its stage, and by newRun when the run starts there.
 export function gainExp(run, n) {
   let { level, exp } = run;
   const p = run.battle ? run.battle.player : run.player;
@@ -201,7 +203,9 @@ export function gainExp(run, n) {
     maxHp += B.hpPerLevel; atk += baseAtkAt(level, ch) - baseAtkAt(level - 1, ch);
     hp = Math.min(maxHp, hp + B.hpPerLevel);
   }
-  const player = { ...p, maxHp, atk, hp };
+  // Evolution (evolution.js): reaching a stage that grants revives adds them once (levels only go up).
+  const extra = bonusRevives(run.character, evolutionStage(run.character, level)) - bonusRevives(run.character, evolutionStage(run.character, run.level));
+  const player = { ...p, maxHp, atk, hp, ...(extra > 0 ? { revivesLeft: (p.revivesLeft || 0) + extra } : {}) };
   return {
     ...run, level, exp, expGained: run.expGained + n, player,
     battle: run.battle ? { ...run.battle, player } : null,
