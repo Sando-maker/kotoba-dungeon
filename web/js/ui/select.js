@@ -38,7 +38,7 @@ export function render(root, state, actions) {
         h('span', { class: 'char-desc' }, c.desc),
         h('span', { class: 'tags' }, tags.map(t => h('span', { class: 'tag' }, t))));
       // Buttons can't nest: the ♀/♂ toggle sits under the card inside a wrapper (human classes only).
-      return h('div', { class: 'char-item', 'data-char': id }, card,
+      return h('div', { class: `char-item ${on ? 'is-sel' : ''}`, 'data-char': id }, card,
         human ? h('div', { class: 'gender-toggle', role: 'group', 'aria-label': `${c.name} 성별` },
           [['f', '♀', '여'], ['m', '♂', '남']].map(([val, sym, ko]) => h('button', {
             class: `gender-btn ${g === val ? 'is-on' : ''}`, type: 'button', 'data-gender': val,
