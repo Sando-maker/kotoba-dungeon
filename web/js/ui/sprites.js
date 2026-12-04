@@ -1,8 +1,8 @@
 // Debug gallery (?debug=sprites): every sprite at x3, idle animating; characters also show the attack frame.
-// Sections: characters, monsters, bosses, power spirits (incl. Greek), slot symbols, items.
+// Sections: characters (female row, then the male human heroes), monsters, bosses, power spirits (incl. Greek), slot symbols, items.
 // Optional &scale=N to inspect pixels, &only=key1,key2 to show just those sprites.
 import { h } from '../uikit.js';
-import { CHARACTERS } from '../characters.js';
+import { CHARACTERS, HUMAN_CLASSES } from '../characters.js';
 import { MONSTERS, BOSSES } from '../combat.js';
 import { POWERS } from '../powers.js';
 import { SYMBOLS } from '../slots.js';
@@ -35,7 +35,8 @@ export function render(root, state, actions) {
       h('button', { class: 'btn btn-ghost btn-back', onclick: () => actions.go('title') }, '← 뒤로'),
       h('h2', {}, `도트 갤러리 (×${scale})`)),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '캐릭터 — 대기 · 공격'),
-      h('div', { class: 'gallery-grid' }, Object.values(CHARACTERS).map(c => card(c.id, c.name, scale, true)))),
+      h('div', { class: 'gallery-grid' }, Object.values(CHARACTERS).map(c => card(c.id, c.name, scale, true))),
+      h('div', { class: 'gallery-grid' }, HUMAN_CLASSES.map(id => card(`${id}_m`, `${CHARACTERS[id].name} ♂`, scale, true)))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '몬스터'),
       h('div', { class: 'gallery-grid' }, enemies(MONSTERS))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),

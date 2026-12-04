@@ -2,6 +2,7 @@
 // elements scale them by an integer factor with image-rendering: pixelated.
 import { PALETTE, PALETTE_KEYS } from './palette.js';
 import { CHARACTER_SPRITES } from './characters.js';
+import { MALE_HERO_SPRITES } from './heroes_m.js';
 import { MONSTER_SPRITES } from './monsters.js';
 import { BOSS_SPRITES } from './bosses.js';
 import { POWER_SPRITES } from './powers.js';
@@ -13,7 +14,7 @@ import { h } from '../uikit.js';
 import { HUMAN_CLASSES } from '../characters.js';
 
 const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
-export const SPRITES = { ...CHARACTER_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
+export const SPRITES = { ...CHARACTER_SPRITES, ...MALE_HERO_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
   ...ALL_POWER_SPRITES, ...SYMBOL_SPRITES, ...ITEM_SPRITES };
 
 // Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.

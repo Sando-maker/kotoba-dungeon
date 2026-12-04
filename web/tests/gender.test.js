@@ -50,20 +50,22 @@ test('meta.lastGender: remembered per human class, restored, sanitised on load',
   localStorage.setItem(KM, JSON.stringify(old)); assertEq(loadMeta().lastGender, {});
 }));
 
-test('heroSpriteKey: female = id, male = id_m, falling back to female until the male sprite exists', () => {
+test('heroSpriteKey: female = id, male = id_m (all five male sprites exist), fallback to female when a male sprite is missing', () => {
   for (const id of HUMAN_CLASSES) {
     assertEq(heroSpriteKey(id, 'f'), id); assertEq(heroSpriteKey(id), id);
     assertEq(spriteKeyForCharacter(id, 'f'), id);
     const male = `${id}_m`;
-    if (!SPRITES[male]) {
-      assertEq(heroSpriteKey(id, 'm'), id, `${id} male fallback`);
-      SPRITES[male] = SPRITES[id];
-      try { assertEq(heroSpriteKey(id, 'm'), male); assertEq(characterEl(id, { gender: 'm' }).dataset.sprite, male); }
-      finally { delete SPRITES[male]; }
-    } else assertEq(heroSpriteKey(id, 'm'), male);
+    assert(SPRITES[male], `${male} exists`);
+    assertEq(heroSpriteKey(id, 'm'), male); assertEq(spriteKeyForCharacter(id, 'm'), male);
+    assertEq(characterEl(id, { gender: 'm' }).dataset.sprite, male);
   }
+  // fallback: temporarily remove one male sprite
+  const saved = SPRITES.pirate_m;
+  delete SPRITES.pirate_m;
+  try { assertEq(heroSpriteKey('pirate', 'm'), 'pirate', 'missing male sprite falls back to female'); }
+  finally { SPRITES.pirate_m = saved; }
   for (const id of ['skeleton', 'robot', 'slime_hero']) assertEq(heroSpriteKey(id, 'm'), id, 'non-humans have no male variant');
-  assertEq(heroSpriteKey('nobody', 'm'), 'adventurer');
+  assertEq(heroSpriteKey('nobody', 'f'), 'adventurer'); assertEq(heroSpriteKey('nobody', 'm'), 'adventurer_m', 'unknown ids fall back to 전사');
 });
 
 test('gender has no gameplay effect: same seed gives identical runs apart from gender', () => {
@@ -117,8 +119,7 @@ test('select: sel.genders overrides meta; G key toggles the selected human card,
 });
 
 test('title: line-up uses remembered genders (female default)', () => {
-  SPRITES.rogue_m = SPRITES.rogue;
-  try {
+  {
     const root = document.createElement('div');
     const meta = rememberGender(defaultMeta(), 'rogue', 'm');
     title.render(root, { meta, run: null }, { setKeys() {}, go() {} });
@@ -127,5 +128,5 @@ test('title: line-up uses remembered genders (female default)', () => {
     const root2 = document.createElement('div');
     title.render(root2, { meta: defaultMeta(), run: null }, { setKeys() {}, go() {} });
     assertEq([...root2.querySelectorAll('.title-party .sprite')].map(e => e.dataset.sprite), title.TITLE_PARTY);
-  } finally { delete SPRITES.rogue_m; }
+  }
 });

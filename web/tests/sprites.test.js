@@ -3,6 +3,8 @@ import { MONSTERS, BOSSES } from '../js/combat.js';
 import { CHARACTERS } from '../js/characters.js';
 import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
 import { CHARACTER_SPRITES } from '../js/sprites/characters.js';
+import { MALE_HERO_SPRITES } from '../js/sprites/heroes_m.js';
+import { HUMAN_CLASSES } from '../js/characters.js';
 import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
 import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
 import { SYMBOLS } from '../js/slots.js';
@@ -19,11 +21,11 @@ test('sprites: palette has at most 32 colours and one key per colour', () => {
   assertEq(new Set(PALETTE_KEYS).size, PALETTE_KEYS.length, 'keys unique');
 });
 
-test('sprites: 76 sprites (8 characters + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
+test('sprites: 81 sprites (8 characters + 5 male heroes + 30 monsters + 11 bosses + 20 power spirits + 6 slot symbols + 1 item)', () => {
   assertEq(Object.keys(CHARACTERS).length, 8);
   assertEq(Object.keys(CHARACTERS).filter(id => SPRITES[id]).length, 8);
-  assertEq(Object.keys(SPRITES).length, 8 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
-  assertEq(Object.keys(SPRITES).length, 76);
+  assertEq(Object.keys(SPRITES).length, 8 + 5 + enemyNames(MONSTERS).length + enemyNames(BOSSES).length + POWERS.length + SYMBOLS.length + 1);
+  assertEq(Object.keys(SPRITES).length, 81);
 });
 
 test('sprites: every frame is exactly h rows of w palette chars', () => {
@@ -241,4 +243,52 @@ test('gallery (?debug=sprites) shows every sprite key in its sections', () => {
   for (const key of Object.keys(SPRITES)) assert(shown.has(key), `gallery misses ${key}`);
   const titles = [...root.querySelectorAll('h3')].map(e => e.textContent).join('|');
   for (const t of ['캐릭터', '몬스터', '보스', '정령(권능)', '슬롯 그림', '아이템']) assert(titles.includes(t), `section ${t}`);
+});
+
+// Male human heroes (heroes_m.js): same rules as the heroines.
+const MALE_KEYS = HUMAN_CLASSES.map(id => `${id}_m`);
+test('sprites: the five male heroes are 48x48, idle x2 + attack, frames differ, outline closed, palette-only, on the floor', () => {
+  assertEq(Object.keys(MALE_HERO_SPRITES), MALE_KEYS, 'keys = human classes + _m, same order');
+  for (const key of MALE_KEYS) {
+    const s = SPRITES[key];
+    assert(s === MALE_HERO_SPRITES[key], `${key} registered`);
+    assertEq([s.w, s.h], [48, 48], key);
+    assertEq(s.frames.idle.length, 2, key); assertEq(s.frames.attack.length, 1, key);
+    const [a, b] = s.frames.idle.map(f => f.join(''));
+    const atk = s.frames.attack[0].join('');
+    assert(a !== b, `${key} idle frames differ`);
+    assert(atk !== a && atk !== b, `${key} attack differs`);
+    assert(atk !== SPRITES[key.slice(0, -2)].frames.attack[0].join(''), `${key} is not the female sprite`);
+    for (const [fname, frames] of Object.entries(s.frames)) frames.forEach((rows, i) => {
+      assertEq(rows.length, 48, `${key}.${fname}[${i}] rows`);
+      const at = (x, y) => (y < 0 || y >= 48 || x < 0 || x >= 48 ? '.' : rows[y][x]);
+      const used = new Set();
+      for (let y = 0; y < 48; y++) {
+        assertEq(rows[y].length, 48, `${key}.${fname}[${i}] row ${y}`);
+        for (let x = 0; x < 48; x++) {
+          const c = rows[y][x];
+          if (c === '.') continue;
+          assert(PALETTE_KEYS.includes(c), `${key} uses palette keys only ('${c}')`);
+          used.add(c);
+          if (x === 0 || y === 0 || x === 47 || y === 47) throw new Error(`${key}.${fname}[${i}] touches the edge at (${x},${y})`);
+          if (c !== '0' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === '.')) {
+            throw new Error(`${key}.${fname}[${i}] (${x},${y}) '${c}' touches transparency without outline`);
+          }
+        }
+      }
+      assert(used.size >= 8, `${key} uses only ${used.size} colours`);
+      assert([...used].some(c => PALETTE_KEYS.indexOf(c) >= 16), `${key} uses an added colour`);
+      const filled = rows.map(r => /[^.]/.test(r));
+      const top = filled.indexOf(true), bottom = filled.lastIndexOf(true);
+      assert(bottom >= 44 && bottom <= 46, `${key} stands on the floor (row ${bottom})`);
+      assert(bottom - top >= 28, `${key} is tall enough`);
+    });
+  }
+  assert(PALETTE.length <= 32, 'palette stays within 32 colours');
+});
+test('sprites: gallery shows a male row with the five male heroes', () => {
+  const root = document.createElement('div');
+  renderGallery(root, {}, { go() {} });
+  const keys = [...root.querySelectorAll('.sprite')].map(e => e.dataset.sprite);
+  for (const k of MALE_KEYS) assert(keys.includes(k), `gallery has ${k}`);
 });
