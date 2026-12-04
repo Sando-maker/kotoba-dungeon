@@ -1,5 +1,5 @@
 // Debug gallery (?debug=sprites): every sprite at x3, idle animating; characters also show the attack frame.
-// Sections: characters (female row, then the male human heroes), monsters, bosses, power spirits (incl. Greek), slot symbols, items.
+// Sections: characters (female row, then the male human heroes), evolutions (one row per non-human: stage 1 -> 2 -> 3), monsters, bosses, power spirits (incl. Greek), slot symbols, items.
 // Optional &scale=N to inspect pixels, &only=key1,key2 to show just those sprites.
 import { h } from '../uikit.js';
 import { CHARACTERS, HUMAN_CLASSES } from '../characters.js';
@@ -11,6 +11,12 @@ import { SPRITES, spriteEl, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSy
 const params = new URLSearchParams(location.search);
 const only = params.get('only') ? params.get('only').split(',') : null;
 const ITEM_NAMES = { item_awaken_stone: '각성석' };
+// Evolution lines (stage 1 = the base character sprite; keys `${id}_2`, `${id}_3` from sprites/evolutions.js).
+export const EVOLUTION_ROWS = [
+  ['skeleton', '해골 기사', '해골 왕'],
+  ['slime_hero', '큰 슬라임 기사', '왕관 슬라임'],
+  ['robot', '강화 안드로이드', '메카'],
+];
 const SYMBOL_NAMES = { cherry: '체리', bell: '종', diamond: '다이아', star: '별', seven: '세븐', guardian: '정령' };
 
 function card(key, name, scale, withAttack) {
@@ -37,6 +43,11 @@ export function render(root, state, actions) {
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '캐릭터 — 대기 · 공격'),
       h('div', { class: 'gallery-grid' }, Object.values(CHARACTERS).map(c => card(c.id, c.name, scale, true))),
       h('div', { class: 'gallery-grid' }, HUMAN_CLASSES.map(id => card(`${id}_m`, `${CHARACTERS[id].name} ♂`, scale, true)))),
+    h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '진화 — 1단계 → 2단계 → 3단계'),
+      EVOLUTION_ROWS.map(([id, n2, n3]) => h('div', { class: 'gallery-grid', 'data-evolution': id },
+        card(id, `${CHARACTERS[id].name} (1단계)`, scale, true),
+        card(`${id}_2`, `${n2} (2단계)`, scale, true),
+        card(`${id}_3`, `${n3} (3단계)`, scale, true)))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '몬스터'),
       h('div', { class: 'gallery-grid' }, enemies(MONSTERS))),
     h('section', { class: 'panel' }, h('h3', { class: 'sec-title' }, '보스'),
