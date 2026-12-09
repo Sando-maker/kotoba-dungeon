@@ -72,6 +72,8 @@ export const damageTaken = (atk, ownedItems, hookCtx) =>
 // then athena_aegis (blocks when AEGIS_EVERY − 1 hits were taken since the last block), then the rogue's dodge
 // (player.dodgesLeft), then the mage barrier (player.barriersLeft); aegis, dodge and barrier only act on a hit that
 // would deal damage > 0. None of these spend each other. aegisHits counts only hits that actually land.
+// On harder difficulties (battle.difficulty, set by run.startFloor) aegis/dodge/barrier block only difficulty blockMul
+// of the hit; the rest lands as a normal hit (absorb, rescues, reflect; aegisHits not counted).
 // petrifyTurns ticks down by one on every answer.
 // result.powersUsed lists limited powers spent here (run.onAnswered adds them to run.powerUses).
 // battle.powerFx is always cleared: activation effects last exactly one answer (incl. timeouts).
@@ -189,63 +191,69 @@ export function answer(battle, choiceIndex, ctx) {
     } else if (enemy.hp > 0 && fx.erased) {
       result.evaded = true;
       log.push(`${enemy.name}의 공격을 피했다`);
-    } else if (enemy.hp > 0 && rawTaken > 0 && owned.has('athena_aegis') && aegisHits >= AEGIS_EVERY - 1) {
-      aegisHits = 0;
-      result.aegis = true;
-      log.push(`아테나의 방패가 ${enemy.name}의 공격을 막았다`);
-    } else if (enemy.hp > 0 && rawTaken > 0 && player.dodgesLeft > 0) {
-      player.dodgesLeft -= 1;
-      result.dodged = true;
-      log.push(`날렵하게 ${enemy.name}의 공격을 피했다`);
-    } else if (enemy.hp > 0 && rawTaken > 0 && player.barriersLeft > 0) {
-      player.barriersLeft -= 1;
-      result.barrier = true;
-      log.push(`마력 방벽이 ${enemy.name}의 공격을 막았다`);
     } else if (enemy.hp > 0) {
-      const taken = rawTaken;
-      result.damageTaken = taken;
-      player.hp -= taken;
-      if (taken > 0 && absorbMax) absorbStacks = Math.min(absorbMax, absorbStacks + 1);
-      if (taken > 0 && owned.has('athena_aegis')) aegisHits += 1;
-      log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
-      if (player.hp < 1) {
-        if (ready('undying_oath')) {
-          player.hp = 1;
-          result.endured = true;
-          result.powersUsed.push('undying_oath');
-          log.push('불사의 맹세: 체력 1로 버텼다!');
-        } else if (player.revivesLeft > 0) {
-          player.revivesLeft -= 1;
-          player.hp = Math.ceil(player.maxHp * 0.5);
-          result.revived = true;
-          log.push('부활했다!');
-        } else if (ready('rewind_hand')) {
-          const start = Number.isFinite(battle.startHp) ? battle.startHp : player.maxHp;
-          player.hp = Math.max(1, Math.min(player.maxHp, start));
-          result.rewound = true;
-          result.powersUsed.push('rewind_hand');
-          log.push('되감는 시계바늘: 전투 시작 때로 되돌아갔다!');
-        } else if (ready('hades_pact')) {
-          const maxHp = Math.max(1, Math.round(player.maxHp * HADES_MAXHP_MUL));
-          player.hp = Math.max(1, Math.min(maxHp, Math.ceil(player.maxHp * HADES_HP_FRAC)));
-          player.maxHp = maxHp;
-          result.hades = true;
-          result.powersUsed.push('hades_pact');
-          log.push('하데스의 계약: 되살아났다! 대신 최대 체력이 줄었다');
-        } else {
-          player.hp = 0;
-          result.died = true;
-          log.push('쓰러졌다...');
-        }
+      // Whole-hit guards (athena_aegis, then the rogue's dodge, then the mage barrier) block difficulty blockMul of
+      // the hit (normal: all of it, nothing lands); on harder modes the rest still lands as a normal hit.
+      let guarded = false;
+      if (rawTaken > 0 && owned.has('athena_aegis') && aegisHits >= AEGIS_EVERY - 1) {
+        aegisHits = 0;
+        result.aegis = guarded = true;
+        log.push(`아테나의 방패가 ${enemy.name}의 공격을 막았다`);
+      } else if (rawTaken > 0 && player.dodgesLeft > 0) {
+        player.dodgesLeft -= 1;
+        result.dodged = guarded = true;
+        log.push(`날렵하게 ${enemy.name}의 공격을 피했다`);
+      } else if (rawTaken > 0 && player.barriersLeft > 0) {
+        player.barriersLeft -= 1;
+        result.barrier = guarded = true;
+        log.push(`마력 방벽이 ${enemy.name}의 공격을 막았다`);
       }
-      // Reflect after the hit (and any rescue); a fallen player reflects nothing. Total fraction capped at 1.
-      const frac = Math.min(1, hookSum(ownedItems, 'reflect', hookCtx));
-      const back = result.died ? 0 : Math.floor(taken * frac + 1e-9);
-      if (back > 0) {
-        enemy.hp = Math.max(0, enemy.hp - back);
-        result.reflected = back;
-        result.damageDealt += back;
-        log.push(`${enemy.name}에게 ${back} 반사 데미지`);
+      const taken = guarded ? Math.round(rawTaken * (1 - difficultyOf(battle.difficulty).blockMul)) : rawTaken;
+      if (!guarded || taken > 0) {
+        result.damageTaken = taken;
+        player.hp -= taken;
+        if (taken > 0 && absorbMax) absorbStacks = Math.min(absorbMax, absorbStacks + 1);
+        if (taken > 0 && owned.has('athena_aegis') && !guarded) aegisHits += 1;
+        log.push(`${enemy.name}에게 ${taken} 피해를 입었다`);
+        if (player.hp < 1) {
+          if (ready('undying_oath')) {
+            player.hp = 1;
+            result.endured = true;
+            result.powersUsed.push('undying_oath');
+            log.push('불사의 맹세: 체력 1로 버텼다!');
+          } else if (player.revivesLeft > 0) {
+            player.revivesLeft -= 1;
+            player.hp = Math.ceil(player.maxHp * difficultyOf(battle.difficulty).reviveHp);
+            result.revived = true;
+            log.push('부활했다!');
+          } else if (ready('rewind_hand')) {
+            const start = Number.isFinite(battle.startHp) ? battle.startHp : player.maxHp;
+            player.hp = Math.max(1, Math.min(player.maxHp, start));
+            result.rewound = true;
+            result.powersUsed.push('rewind_hand');
+            log.push('되감는 시계바늘: 전투 시작 때로 되돌아갔다!');
+          } else if (ready('hades_pact')) {
+            const maxHp = Math.max(1, Math.round(player.maxHp * HADES_MAXHP_MUL));
+            player.hp = Math.max(1, Math.min(maxHp, Math.ceil(player.maxHp * HADES_HP_FRAC)));
+            player.maxHp = maxHp;
+            result.hades = true;
+            result.powersUsed.push('hades_pact');
+            log.push('하데스의 계약: 되살아났다! 대신 최대 체력이 줄었다');
+          } else {
+            player.hp = 0;
+            result.died = true;
+            log.push('쓰러졌다...');
+          }
+        }
+        // Reflect after the hit (and any rescue); a fallen player reflects nothing. Total fraction capped at 1.
+        const frac = Math.min(1, hookSum(ownedItems, 'reflect', hookCtx));
+        const back = result.died ? 0 : Math.floor(taken * frac + 1e-9);
+        if (back > 0) {
+          enemy.hp = Math.max(0, enemy.hp - back);
+          result.reflected = back;
+          result.damageDealt += back;
+          log.push(`${enemy.name}에게 ${back} 반사 데미지`);
+        }
       }
     }
   }

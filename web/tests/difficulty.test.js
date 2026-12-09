@@ -3,9 +3,10 @@ import { test, assert, assertEq } from './harness.js';
 import { DIFFICULTIES, DIFFICULTY_ORDER, isDifficulty, difficultyOf, nextDifficulty } from '../js/difficulty.js';
 import { B } from '../js/balance.js';
 import { makeRng } from '../js/rng.js';
-import { makeEnemy } from '../js/combat.js';
+import { makeEnemy, startBattle, setQuestion, answer } from '../js/combat.js';
+import { getPower } from '../js/powers.js';
 import { CHARACTERS } from '../js/characters.js';
-import { newRun, startFloor, afterBattle, chooseReward, migrateRun, questionTimeMs, floorHealPct, floorHealAmount } from '../js/run.js';
+import { newRun, startFloor, afterBattle, chooseReward, migrateRun, questionTimeMs, floorHealPct, floorHealAmount, gainExp } from '../js/run.js';
 import { defaultMeta, endRun, rememberDifficulty, runPoints, recordBest } from '../js/meta.js';
 import { loadMeta, saveMeta, loadRun, saveRun } from '../js/save.js';
 import { merchantPrice } from '../js/shop.js';
@@ -206,4 +207,51 @@ test('result UI: difficulty and points multiplier; title: best record per diffic
   assert(rows[0].includes('보통') && rows[0].includes('구역 3'), rows[0]);
   assert(rows[1].includes('어려움') && rows[1].includes('—'), rows[1]);
   assert(rows[2].includes('지옥') && rows[2].includes('정복'), rows[2]);
+});
+
+// ---- whole-hit guards and revives on harder modes ----
+// One wrong answer against an enemy with atk 20; player extras (barriersLeft, dodgesLeft, revivesLeft, hp) as given.
+function wrongHit(difficulty, pl = {}, { owned = [], extra = {}, character = CHARACTERS.adventurer } = {}) {
+  const player = { hp: 100, maxHp: 100, atk: 5, revivesLeft: 0, hintsLeft: 0, barriersLeft: 0, dodgesLeft: 0, ...pl };
+  let b = { ...startBattle(player, { name: 'x', emoji: '', hp: 500, maxHp: 500, atk: 20, boss: false }), ...extra };
+  if (difficulty !== undefined) b.difficulty = difficulty;
+  b = setQuestion(b, 'q', { choices: ['a', 'b', 'c', 'd'], answerIndex: 0 });
+  return answer(b, 1, { item: { id: 'q', type: 'reading' }, character, ownedItems: owned.map(getPower) });
+}
+test('difficulty guards: barrier / dodge / aegis block the whole hit on normal, only blockMul of it on hard / hell', () => {
+  assertEq(DIFFICULTIES.normal.blockMul, 1);
+  assert(DIFFICULTIES.hard.blockMul < 1 && DIFFICULTIES.hell.blockMul < DIFFICULTIES.hard.blockMul);
+  for (const d of [undefined, 'normal', 'hard', 'hell']) {
+    const leak = Math.round(20 * (1 - difficultyOf(d).blockMul));
+    const bar = wrongHit(d, { barriersLeft: 1 });
+    assert(bar.result.barrier, `${d} barrier used`); assertEq(bar.battle.player.barriersLeft, 0);
+    assertEq(bar.result.damageTaken, leak, `${d} barrier leak`); assertEq(bar.battle.player.hp, 100 - leak);
+    const dod = wrongHit(d, { dodgesLeft: 1 });
+    assert(dod.result.dodged); assertEq(dod.battle.player.dodgesLeft, 0); assertEq(dod.battle.player.hp, 100 - leak, `${d} dodge`);
+    const aeg = wrongHit(d, {}, { owned: ['athena_aegis'], extra: { aegisHits: 2 } });
+    assert(aeg.result.aegis); assertEq(aeg.battle.aegisHits, 0, `${d} aegis count resets, the leak is not counted`);
+    assertEq(aeg.battle.player.hp, 100 - leak, `${d} aegis`);
+  }
+  // A leak can still kill (then the normal rescue order applies).
+  const dead = wrongHit('hell', { hp: 3, barriersLeft: 1 });
+  assert(dead.result.barrier && dead.result.died, 'hell: a barrier leak can be lethal');
+  assert(!wrongHit('normal', { hp: 3, barriersLeft: 1 }).result.died, 'normal: never');
+});
+
+test('difficulty revives: revive HP and the hell revive cap (skeleton Lv12 bonus); battles carry the run difficulty', () => {
+  for (const d of ['normal', 'hard', 'hell']) {
+    const r = wrongHit(d, { hp: 5, revivesLeft: 1 });
+    assert(r.result.revived); assertEq(r.battle.player.hp, Math.ceil(100 * DIFFICULTIES[d].reviveHp), d);
+  }
+  assertEq(DIFFICULTIES.normal.reviveHp, 0.5); assertEq(DIFFICULTIES.normal.reviveCap, null);
+  // skeleton: 1 revive + 1 at stage 3 (Lv12) — capped to 1 on hell, at the start and on level-up.
+  assertEq(newRun('skeleton', 4, defaultMeta(), 1).player.revivesLeft, 2);
+  assertEq(newRun('skeleton', 4, defaultMeta(), 1, 'f', 'hell').player.revivesLeft, 1);
+  const grow = (d) => { const r = newRun('skeleton', 3, defaultMeta(), 1, 'f', d); return gainExp(r, 10000).player.revivesLeft; };
+  assertEq(grow('normal'), 2); assertEq(grow('hard'), 2); assertEq(grow('hell'), 1);
+  // startFloor stamps the difficulty on the battle; loaded battles get it from the run.
+  assertEq(startFloor(newRun('mage', 0, defaultMeta(), 1, 'f', 'hard')).battle.difficulty, 'hard');
+  const run = startFloor(newRun('mage', 0, defaultMeta(), 1, 'f', 'hell'));
+  const old = { ...run, battle: { ...run.battle } }; delete old.battle.difficulty;
+  assertEq(migrateRun(old).battle.difficulty, 'hell');
 });

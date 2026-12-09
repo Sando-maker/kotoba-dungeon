@@ -8,7 +8,7 @@
 import { B } from './balance.js';
 import { CHARACTERS, isGender } from './characters.js';
 import { evolutionStage, bonusRevives, characterAt } from './evolution.js';
-import { difficultyOf, isDifficulty, DEFAULT_DIFFICULTY } from './difficulty.js';
+import { difficultyOf, isDifficulty, DEFAULT_DIFFICULTY, capRevives } from './difficulty.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
@@ -118,6 +118,8 @@ export function migrateRun(run) {
         : null,
     };
   }
+  // A live battle carries the run's difficulty (combat.answer's guard blockMul).
+  if (isObj(run.battle)) r.battle = { ...run.battle, difficulty: r.difficulty };
   if (Array.isArray(run.pendingRewards)) r.pendingPotentials = potMap(run.pendingPotentials, run.pendingRewards);
   delete r.items;
   if (!Array.isArray(run.items)) return r;
@@ -162,7 +164,7 @@ export function newRun(characterId, startZone, meta, seed, gender = 'f', difficu
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
     character: characterId, gender: isGender(gender) ? gender : 'f', difficulty: isDifficulty(difficulty) ? difficulty : DEFAULT_DIFFICULTY, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
-    player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives + bonusRevives(characterId, evolutionStage(characterId, level)), hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
+    player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: capRevives(ch.revives + bonusRevives(characterId, evolutionStage(characterId, level)), difficulty), hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
     rngState: seed >>> 0, status: 'battle',
@@ -188,7 +190,7 @@ export function killGold(run) {
 export function startFloor(run) {
   return {
     ...run, status: 'battle', powerUses: resetBattleUses(run.powerUses),
-    ...withRng(run, (rng) => ({ battle: startBattle(run.player, makeEnemy(run.zone, run.floor, rng, run.difficulty)) })),
+    ...withRng(run, (rng) => ({ battle: { ...startBattle(run.player, makeEnemy(run.zone, run.floor, rng, run.difficulty)), difficulty: run.difficulty } })),
   };
 }
 
@@ -206,8 +208,10 @@ export function gainExp(run, n) {
     maxHp += B.hpPerLevel; atk += baseAtkAt(level, ch) - baseAtkAt(level - 1, ch);
     hp = Math.min(maxHp, hp + B.hpPerLevel);
   }
-  // Evolution (evolution.js): reaching a stage that grants revives adds them once (levels only go up).
-  const extra = bonusRevives(run.character, evolutionStage(run.character, level)) - bonusRevives(run.character, evolutionStage(run.character, run.level));
+  // Evolution (evolution.js): reaching a stage that grants revives adds them once (levels only go up); the run's total
+  // revives (character + stage bonus) never exceed the difficulty's reviveCap.
+  const granted = (lv) => capRevives(ch.revives + bonusRevives(run.character, evolutionStage(run.character, lv)), run.difficulty);
+  const extra = granted(level) - granted(run.level);
   const player = { ...p, maxHp, atk, hp, ...(extra > 0 ? { revivesLeft: (p.revivesLeft || 0) + extra } : {}) };
   return {
     ...run, level, exp, expGained: run.expGained + n, player,
