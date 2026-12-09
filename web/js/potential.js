@@ -9,6 +9,7 @@
 import { rngFromState } from './rng.js';
 import { CHARACTERS } from './characters.js';
 import { powerPriceMul } from './powers.js';
+import { difficultyOf } from './difficulty.js';
 
 export const GRADES = ['rare', 'epic', 'unique', 'legendary'];
 export const GRADE_NAMES = { rare: '레어', epic: '에픽', unique: '유니크', legendary: '레전드리' };
@@ -40,7 +41,8 @@ export const SAME_GRADE_P = 0.2;
 export const GRADE_UP_P = { rare: 0.15, epic: 0.06, unique: 0.02 };
 export const NEW_WEAPON_POTENTIAL_P = 0.25;
 export const RESONANCE_MUL = 1.5;
-// Awakening cost: round(AWAKEN_BASE × (1 + 0.5 × zone) × character priceMul × power priceMul (midas_touch))
+// Awakening cost: round(AWAKEN_BASE × (1 + 0.5 × zone) × character priceMul × power priceMul (midas_touch)
+//   × difficulty priceMul)
 //   × (1 + uses this merchant visit);
 // the base is two common items' price (zone 0: 40, 80, 120…; zone 4: 120, 240…), tuned with the balance simulator.
 export const AWAKEN_BASE = 40;
@@ -138,7 +140,7 @@ export const weaponId = (run) => { const w = weaponOf(run); return w ? w.id : nu
 // ---- awakening stone (merchant service) ----
 export function awakenCost(run) {
   const ch = CHARACTERS[run.character] || {};
-  const mul = (Number.isFinite(ch.priceMul) ? ch.priceMul : 1) * powerPriceMul(run.powers);
+  const mul = (Number.isFinite(ch.priceMul) ? ch.priceMul : 1) * powerPriceMul(run.powers) * difficultyOf(run.difficulty).priceMul;
   const base = Math.max(1, Math.round(AWAKEN_BASE * (1 + (run.zone || 0) * 0.5) * mul));
   const used = run.merchant && Number.isInteger(run.merchant.awakenCount) ? run.merchant.awakenCount : 0;
   return base * (1 + used);

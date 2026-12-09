@@ -4,6 +4,7 @@ import { META_UNLOCKS } from '../meta.js';
 import { characterEl } from '../sprites/index.js';
 import { isEvolving, EVOLVE_LEVELS } from '../evolution.js';
 import { h, ZONES, CHAR_EMOJI } from '../uikit.js';
+import { DIFFICULTIES, DIFFICULTY_ORDER, difficultyOf, nextDifficulty } from '../difficulty.js';
 
 const ORDER = CHARACTER_ORDER; // 전사 궁수 마법사 도적 해적 스켈레톤 안드로이드 슬라임 (keys 1–8)
 
@@ -63,12 +64,27 @@ export function render(root, state, actions) {
       h('span', { class: 'zone-state' }, cleared ? '✔ 클리어' : (open ? `시작 Lv ${1 + z * B.startLevelBonusPerZone}` : (z === 7 ? '구역 6 클리어 시 해금' : '이전 구역 클리어 시 해금'))));
     }));
 
+  // Difficulty: 3 segmented radio buttons (key D cycles); the selected mode's one-line description sits below.
+  const diff = difficultyOf(sel.difficulty || meta.lastDifficulty);
+  const diffs = h('div', { class: 'diff-seg', role: 'radiogroup', 'aria-label': '난이도' },
+    DIFFICULTY_ORDER.map((id) => {
+      const d = DIFFICULTIES[id];
+      const on = diff.id === id;
+      return h('button', {
+        class: `diff-btn diff-${id} ${on ? 'is-on' : ''}`, type: 'button', role: 'radio', 'data-diff': id,
+        'aria-checked': on ? 'true' : 'false', title: d.desc, onclick: () => actions.selDifficulty(id),
+      }, h('span', { class: 'diff-icon', 'aria-hidden': 'true' }, d.icon), ' ', d.name,
+      d.pointsMul !== 1 ? h('span', { class: 'diff-mul' }, `P×${d.pointsMul}`) : null);
+    }));
+  const diffDesc = h('p', { class: `diff-desc diff-${diff.id}`, 'aria-live': 'polite' }, diff.desc);
+
   const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
 
   root.append(h('div', { class: 'screen select-screen' },
     h('header', { class: 'screen-head' },
       h('button', { class: 'btn btn-ghost btn-back', onclick: () => actions.go('title'), 'aria-label': '타이틀로' }, '← 뒤로'),
       h('h2', {}, '탐험 준비')),
+    h('section', { class: 'diff-section' }, h('h3', { class: 'sec-title' }, '난이도 ', h('kbd', {}, 'D')), diffs, diffDesc),
     h('section', {}, h('h3', { class: 'sec-title' }, '캐릭터'), chars),
     h('section', {}, h('h3', { class: 'sec-title' }, '시작 구역'), zones,
       h('p', { class: 'note' }, '※ 한자검정 범위는 공식 급수표가 아닌 JIS 수준 기준의 근사치입니다.')),
@@ -76,13 +92,14 @@ export function render(root, state, actions) {
     h('div', { class: 'sticky-cta' },
       h('button', { class: 'btn btn-primary btn-big btn-full', onclick: actions.startRun },
         h('span', { class: 'btn-main' }, '던전 입장'),
-        h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name}${HUMAN_CLASSES.includes(sel.character) ? (genderOf(sel.character) === 'm' ? ' ♂' : ' ♀') : ''} · 구역 ${sel.zone} ${ZONES[sel.zone].short}`)))));
+        h('span', { class: 'btn-sub' }, `${CHAR_EMOJI[sel.character]} ${CHARACTERS[sel.character].name}${HUMAN_CLASSES.includes(sel.character) ? (genderOf(sel.character) === 'm' ? ' ♂' : ' ♀') : ''} · 구역 ${sel.zone} ${ZONES[sel.zone].short} · ${diff.icon} ${diff.name}`)))));
 
   actions.setKeys((e) => {
     const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     const n = m && Number(m[1]) <= ORDER.length ? Number(m[1]) - 1 : undefined;
     if (n !== undefined) { actions.selChar(ORDER[n]); return true; }
     if ((e.key === 'g' || e.key === 'G') && HUMAN_CLASSES.includes(sel.character)) { actions.selGender(sel.character, otherGender(genderOf(sel.character))); return true; }
+    if (e.key === 'd' || e.key === 'D' || e.code === 'KeyD') { actions.selDifficulty(nextDifficulty(diff.id)); return true; }
     if (e.key === 'Enter') { actions.startRun(); return true; }
     if (e.key === 'Escape') { actions.go('title'); return true; }
     return false;

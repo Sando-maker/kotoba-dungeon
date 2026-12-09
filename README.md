@@ -9,6 +9,7 @@ JLPT N5부터 한자검정 1급 수준까지 8개 구역(0~7)으로 이어지며
 - 캐릭터는 8명(전사·궁수·마법사·도적·해적·스켈레톤·안드로이드·슬라임)이고 각자 플레이 방식이 다릅니다.
 - 스켈레톤·슬라임·안드로이드는 한 판 안에서 Lv 6과 Lv 12에 진화해 모습과 능력이 바뀝니다(단계는 레벨로 계산해 저장 데이터는 그대로).
 - 무기에는 잠재능력(레어·에픽·유니크·레전드리, 3줄)이 붙을 수 있고, 상인의 각성석으로 다시 뽑을 수 있습니다.
+- 난이도는 보통·어려움·지옥 세 가지입니다. 어려울수록 적의 공격이 세지고 제한 시간·층 사이 회복이 줄며 상인 가격이 오르지만, 영구 포인트를 ×1.5 / ×2.5 더 받습니다. 타이틀에 난이도별 최고 기록이 표시됩니다.
 - 틀린 문제는 오답노트에 올라가 다음 판에서 더 자주 나옵니다.
 - 진행 상황은 브라우저(localStorage)에 저장됩니다. 서버·가입은 필요 없습니다.
 
@@ -55,7 +56,8 @@ py -X utf8 -m tools.audit_data
   - 슬롯 머신: `?debug=slots` (`&spin=<그림,그림,그림>`으로 그 결과를 마지막 스핀으로 표시, 예: `&spin=guardian,guardian,guardian` 잭팟; 그림은 `cherry|bell|diamond|star|seven|guardian`).
   - 권능: `?debug=battle&power=<id>[,<id>]` (가진 권능, 바로 사용 가능; `&use=<id>` 한 번 발동, `&hold=1&motion=reduce` 발동 연출을 멈춘 채로 표시).
   - 보상의 전설 카드: `?debug=reward&legendary=<id>` (`&confirm=1` 장착 교체 확인 상태).
-  - 캐릭터 선택: `?debug=select` (`&char=<id>` 선택된 캐릭터).
+  - 캐릭터 선택: `?debug=select` (`&char=<id>` 선택된 캐릭터, `&diff=normal|hard|hell` 선택된 난이도).
+  - 난이도: `battle`·`result`·`merchant` 등에 `&diff=hard|hell`을 붙이면 그 난이도의 판으로 표시합니다(전투 HUD 배지, 결과 화면 배율).
   - 무기 잠재: `&potential=<rare|epic|unique|legendary>` (`&res=1`이면 삼중 공명)을 `battle`·`merchant`·`reward`에 붙이면 장착 무기(상인은 진열 무기도, 보상은 첫 카드 무기)가 그 등급의 잠재를 가집니다. 예: `?debug=reward&potential=epic&confirm=1` (잠재가 사라진다는 교체 확인).
   - 각성석: `?debug=awaken` (`&result=gradeup|resonance|plain` 마지막 각성 결과를 그대로 표시, `&anim=1` 그 연출 재생, `&motion=reduce`; 아무것도 굴리거나 저장하지 않음).
   - 그리스 권능: `?debug=battle&power=<id>` — 아테나의 방패는 다음 공격을 막을 차례, 프로메테우스의 불은 화상 2겹으로 시작하고, 하데스의 계약은 `&fb=wrong`이면 체력 1에서 쓰러집니다. `&petrify=<n>` 적이 석화된 채 시작, `&use=pandora_box&outcome=<kill|heal|gold|curse>` 판도라 결과 지정, `&fb=right|wrong` + `&hold=1&motion=reduce` 답 연출(벼락·질풍·방패·화상)을 멈춘 채로 표시.

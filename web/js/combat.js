@@ -1,5 +1,6 @@
 // Pure combat: every function returns new objects and never mutates its input.
 import { B } from './balance.js';
+import { difficultyOf } from './difficulty.js';
 import { getItem, removeWrongChoices, hookSum, hookProduct } from './items.js';
 import { powerUsesLeft, ZEUS_BOLT_MUL, AEGIS_EVERY, BURN_MAX, BURN_ATK_MUL, HADES_HP_FRAC, HADES_MAXHP_MUL } from './powers.js';
 
@@ -18,12 +19,14 @@ export const BOSSES = [
   [['용', '🐉'], ['마왕', '😈'], ['용암 마인', '🔥'], ['머리 셋 히드라', '🐲']],
 ];
 
-export function makeEnemy(zone, floor, rng) {
+// difficulty (difficulty.js id; default normal = ×1): hp = round(B.enemyHp × enemyHpMul), atk = max(1, round(B.enemyAtk × enemyAtkMul)).
+export function makeEnemy(zone, floor, rng, difficulty = 'normal') {
   const boss = floor === B.floorsPerZone;
   const tier = Math.max(0, Math.min(2, Math.floor(zone / 2)));
   const [name, emoji] = rng.pick((boss ? BOSSES : MONSTERS)[tier]);
-  const hp = B.enemyHp(zone, floor);
-  return { name, emoji, hp, maxHp: hp, atk: B.enemyAtk(zone, floor), boss };
+  const d = difficultyOf(difficulty);
+  const hp = Math.round(B.enemyHp(zone, floor) * d.enemyHpMul);
+  return { name, emoji, hp, maxHp: hp, atk: Math.max(1, Math.round(B.enemyAtk(zone, floor) * d.enemyAtkMul)), boss };
 }
 
 // Power state (JSON): startHp (rewind_hand target), powerFx (pending activation effects, see powers.js),

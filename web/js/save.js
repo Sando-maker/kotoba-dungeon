@@ -2,6 +2,7 @@ import { defaultMeta } from './meta.js';
 import { B } from './balance.js';
 import { CHARACTERS, HUMAN_CLASSES, isGender } from './characters.js';
 import { migrateRun } from './run.js';
+import { isDifficulty, DEFAULT_DIFFICULTY } from './difficulty.js';
 
 const isZone = (z) => Number.isInteger(z) && z >= 0 && z <= 7;
 
@@ -38,6 +39,11 @@ export function loadMeta() {
     else ok = typeof v === typeof dv;
     if (!ok) out[k] = dv;
   }
+  if (!isDifficulty(out.lastDifficulty)) out.lastDifficulty = DEFAULT_DIFFICULTY;
+  // best: keep valid difficulties with integer zone 0..7 and floor 1..floorsPerZone; cleared becomes a boolean.
+  out.best = Object.fromEntries(Object.entries(out.best)
+    .filter(([d, b]) => isDifficulty(d) && isObj(b) && isZone(b.zone) && Number.isInteger(b.floor) && b.floor >= 1 && b.floor <= B.floorsPerZone)
+    .map(([d, b]) => [d, { zone: b.zone, floor: b.floor, cleared: !!b.cleared }]));
   out.lastGender = Object.fromEntries(Object.entries(out.lastGender).filter(([id, g]) => HUMAN_CLASSES.includes(id) && isGender(g)));
   out.unlockedZones = [...new Set([0, ...out.unlockedZones.filter(isZone)])].sort((a, b) => a - b);
   out.clearedZones = [...new Set(out.clearedZones.filter(isZone))];

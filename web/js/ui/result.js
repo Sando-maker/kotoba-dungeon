@@ -2,6 +2,8 @@ import { CHARACTERS } from '../characters.js';
 import { runHeroEl } from './hero.js';
 import { evolutionStage, formName, isEvolving } from '../evolution.js';
 import { h, ja, ZONES, zoneLabel, TYPE_LABELS } from '../uikit.js';
+import { difficultyOf } from '../difficulty.js';
+import { runPoints } from '../meta.js';
 
 function solved(item) {
   if (item.type === 'yoji') return ja(String(item.prompt).replace('○', item.answer), 'wr-q');
@@ -12,6 +14,7 @@ export function render(root, state, actions) {
   const { run, wrong = [], newZones = [] } = state.res;
   const cleared = run.status === 'cleared';
   const ch = CHARACTERS[run.character];
+  const diff = difficultyOf(run.difficulty);
 
   const list = wrong.length
     ? h('ol', { class: 'wrong-list' }, wrong.map(it => h('li', {},
@@ -25,12 +28,13 @@ export function render(root, state, actions) {
         runHeroEl(run, { scale: 3, frame: cleared ? 'attack' : 'idle', className: `sp-result ${cleared ? 'is-win' : 'is-down'}` })),
       h('div', { class: 'result-icon', 'aria-hidden': 'true' }, cleared ? '🏆' : '🪦'),
       h('h2', {}, cleared ? '던전 정복!' : '쓰러졌다…'),
+      h('p', { class: `result-diff diff-${diff.id}` }, h('span', { 'aria-hidden': 'true' }, diff.icon), ` 난이도 ${diff.name} · 포인트 ×${diff.pointsMul}`),
       h('p', { class: 'note' }, isEvolving(run.character) ? `${ch.name} (${formName(run.character, evolutionStage(run.character, run.level))})` : ch.name, ` · 시작 ${zoneLabel(run.startZone)}`, Number.isFinite(run.gold) ? ` · 💰 남은 골드 ${run.gold}` : '')),
     h('dl', { class: 'stats-strip stats-4' },
       h('div', {}, h('dt', {}, '도달'), h('dd', {}, `구역 ${run.zone} · ${run.floor}층`, h('small', {}, ZONES[run.zone].short))),
       h('div', {}, h('dt', {}, '레벨'), h('dd', {}, `Lv ${run.level}`)),
       h('div', {}, h('dt', {}, '얻은 경험치'), h('dd', {}, `+${run.expGained}`)),
-      h('div', {}, h('dt', {}, '영구 포인트'), h('dd', {}, `${state.meta.points} P`))),
+      h('div', {}, h('dt', {}, '영구 포인트'), h('dd', {}, `${state.meta.points} P`, h('small', {}, `이번 판 +${runPoints(run)}`)))),
     newZones.length ? h('p', { class: 'unlock-news' }, `🔓 새 구역 해금: ${newZones.map(z => zoneLabel(z)).join(', ')}`) : null,
     h('section', { class: 'panel' },
       h('h3', { class: 'sec-title' }, `이번 판에 틀린 문제 (${run.wrongThisRun.length})`),

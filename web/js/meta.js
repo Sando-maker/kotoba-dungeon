@@ -1,10 +1,32 @@
 // Persistent cross-run progress. All functions are pure and return new objects.
 import { B } from './balance.js';
 import { HUMAN_CLASSES, isGender } from './characters.js';
+import { isDifficulty, difficultyOf, DEFAULT_DIFFICULTY } from './difficulty.js';
 
 export function defaultMeta() {
   return { version: 1, totalExp: 0, points: 0, unlockedZones: [0], clearedZones: [], unlocks: [], wrongNotes: {}, placementDone: false,
-    lastGender: {} }; // {charId: 'f'|'m'} — the gender last used per human class (cosmetic)
+    lastGender: {}, // {charId: 'f'|'m'} — the gender last used per human class (cosmetic)
+    lastDifficulty: DEFAULT_DIFFICULTY, // the difficulty last started (preselected on the select screen)
+    best: {} }; // {[difficulty]: {zone, floor, cleared}} — the deepest point reached per difficulty (recordBest)
+}
+
+// Remember the difficulty last started (invalid ids: no-op).
+export function rememberDifficulty(meta, difficulty) {
+  return isDifficulty(difficulty) ? { ...meta, lastDifficulty: difficulty } : meta;
+}
+
+// Permanent points a run pays: round(expGained × its difficulty's pointsMul) (normal ×1).
+export const runPoints = (run) => Math.round((run.expGained || 0) * difficultyOf(run.difficulty).pointsMul);
+
+// Keep the deepest point reached per difficulty: a clear beats everything, then zone, then floor. Runs without a
+// position (zone/floor) are ignored.
+export function recordBest(meta, run) {
+  if (!Number.isInteger(run.zone) || !Number.isInteger(run.floor)) return meta;
+  const d = isDifficulty(run.difficulty) ? run.difficulty : DEFAULT_DIFFICULTY;
+  const cur = (meta.best || {})[d];
+  const next = { zone: run.zone, floor: run.floor, cleared: run.status === 'cleared' };
+  const rank = (b) => (b ? (b.cleared ? 1e6 : 0) + b.zone * 100 + b.floor : -1);
+  return rank(next) > rank(cur) ? { ...meta, best: { ...(meta.best || {}), [d]: next } } : meta;
 }
 
 // Remember the gender chosen for a human class (no-op for other characters).
@@ -45,10 +67,11 @@ export function applyPlacement(meta, maxZone) {
   return { ...meta, unlockedZones: [...set].sort((a, b) => a - b), placementDone: true };
 }
 
+// Credit a finished (or abandoned) run: totalExp + raw EXP, points + runPoints (difficulty bonus), cleared zones, best.
 export function endRun(meta, run) {
-  let m = { ...meta, totalExp: meta.totalExp + run.expGained, points: meta.points + run.expGained };
+  let m = { ...meta, totalExp: meta.totalExp + run.expGained, points: meta.points + runPoints(run) };
   for (const z of run.zonesClearedThisRun) m = onZoneCleared(m, z);
-  return m;
+  return recordBest(m, run);
 }
 
 export function buyUnlock(meta, id) {

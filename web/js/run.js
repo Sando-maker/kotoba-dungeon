@@ -7,7 +7,8 @@
 //   otherwise merchant is absent or null. status 'reward': pendingRewards id[] + pendingPotentials {[weaponId]: potential}.
 import { B } from './balance.js';
 import { CHARACTERS, isGender } from './characters.js';
-import { evolutionStage, bonusRevives } from './evolution.js';
+import { evolutionStage, bonusRevives, characterAt } from './evolution.js';
+import { difficultyOf, isDifficulty, DEFAULT_DIFFICULTY } from './difficulty.js';
 import { rngFromState } from './rng.js';
 import { makeEnemy, startBattle, useTool, useHint, setQuestion } from './combat.js';
 import { pickItem, buildChoices } from './question.js';
@@ -92,6 +93,7 @@ export function migrateRun(run) {
   let r = {
     ...run,
     gender: isGender(run.gender) ? run.gender : 'f',
+    difficulty: isDifficulty(run.difficulty) ? run.difficulty : DEFAULT_DIFFICULTY,
     gold: Number.isFinite(run.gold) ? run.gold : 0,
     equip: { weapon, ...Object.fromEntries(SLOTS.filter(s => s !== 'weapon').map(s => [s, ofKind(s)(eq[s]) ? eq[s] : null])) },
     abilities: [...new Set(list(run.abilities, 'ability'))],
@@ -151,14 +153,15 @@ export const zoneCharges = (ch) => ({ barriersLeft: ch.barriersPerZone || 0, dod
 export const baseAtkAt = (level, ch) => Math.round((B.baseAtk + (level - 1) * B.atkPerLevel) * (ch && Number.isFinite(ch.atkMul) ? ch.atkMul : 1));
 
 // gender: 'f'|'m', cosmetic only (sprite choice); anything else becomes 'f'.
-export function newRun(characterId, startZone, meta, seed, gender = 'f') {
+// difficulty: a difficulty.js id (anything else becomes 'normal'); applied by makeEnemy, questionTimeMs, prices, floor heal, points.
+export function newRun(characterId, startZone, meta, seed, gender = 'f', difficulty = DEFAULT_DIFFICULTY) {
   const ch = CHARACTERS[characterId];
   const owned = META_UNLOCKS.filter(u => meta.unlocks.includes(u.id));
   const sum = (k) => owned.reduce((s, u) => s + (u.effect[k] || 0), 0);
   const level = 1 + startZone * B.startLevelBonusPerZone;
   const maxHp = Math.round((B.baseHp + (level - 1) * B.hpPerLevel) * ch.hpMul) + sum('maxHp');
   const run = {
-    character: characterId, gender: isGender(gender) ? gender : 'f', startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
+    character: characterId, gender: isGender(gender) ? gender : 'f', difficulty: isDifficulty(difficulty) ? difficulty : DEFAULT_DIFFICULTY, startZone, zone: startZone, floor: 1, level, exp: 0, gold: 0,
     player: { hp: maxHp, maxHp, atk: baseAtkAt(level, ch) + sum('atk'), revivesLeft: ch.revives + bonusRevives(characterId, evolutionStage(characterId, level)), hintsLeft: ch.hintsPerFloor, ...zoneCharges(ch) },
     equip: emptyEquip(), abilities: [], tools: [], powers: [], powerUses: {},
     battle: null, pendingRewards: null, wrongThisRun: [], zonesClearedThisRun: [], expGained: 0,
@@ -185,7 +188,7 @@ export function killGold(run) {
 export function startFloor(run) {
   return {
     ...run, status: 'battle', powerUses: resetBattleUses(run.powerUses),
-    ...withRng(run, (rng) => ({ battle: startBattle(run.player, makeEnemy(run.zone, run.floor, rng)) })),
+    ...withRng(run, (rng) => ({ battle: startBattle(run.player, makeEnemy(run.zone, run.floor, rng, run.difficulty)) })),
   };
 }
 
@@ -254,15 +257,25 @@ function rollOfferPotentials(rng, ids) {
   return out;
 }
 
-// HP restored when leaving a reward screen (chosen or skipped); owned = ownedItems(run) for floorHealMul hooks.
-export const floorHealPct = (owned = []) => B.floorHealPct * hookProduct(owned, 'floorHealMul', {});
-export const floorHealAmount = (player, owned = []) => Math.min(Math.round(player.maxHp * floorHealPct(owned)), Math.max(0, player.maxHp - player.hp));
+// HP restored when leaving a reward screen (chosen or skipped); owned = ownedItems(run) for floorHealMul hooks;
+// difficulty = run.difficulty (its healMul; normal ×1).
+export const floorHealPct = (owned = [], difficulty) => B.floorHealPct * hookProduct(owned, 'floorHealMul', {}) * difficultyOf(difficulty).healMul;
+export const floorHealAmount = (player, owned = [], difficulty) =>
+  Math.min(Math.round(player.maxHp * floorHealPct(owned, difficulty)), Math.max(0, player.maxHp - player.hp));
+
+// Question time limit (ms): B.timeLimitSec(zone) × character timeMul (robot: by evolution stage) × Π timeMul hooks
+// × difficulty timeMul, rounded.
+export function questionTimeMs(run) {
+  const ch = characterAt(run.character, run.level);
+  const mul = hookItems(run).reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
+  return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * difficultyOf(run.difficulty).timeMul * 1000);
+}
 
 export function chooseReward(run, itemId) {
   if (run.status !== 'reward') throw new Error(`chooseReward: status is ${run.status}, not reward`);
   if (itemId !== null && !(run.pendingRewards || []).includes(itemId)) throw new Error(`not an offered reward: ${itemId}`);
   const ch = CHARACTERS[run.character];
-  const hp = run.player.hp + floorHealAmount(run.player, hookItems(run));
+  const hp = run.player.hp + floorHealAmount(run.player, hookItems(run), run.difficulty);
   const base = itemId === null ? run : addItem(run, itemId, (run.pendingPotentials || {})[itemId] || null);
   const r = {
     ...base, pendingRewards: null, pendingPotentials: null, battle: null,

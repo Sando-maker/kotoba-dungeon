@@ -6,12 +6,13 @@ import { getItem } from './items.js';
 import { answer } from './combat.js';
 import { loadZone, pickItem, buildChoices } from './question.js';
 import { makeRng } from './rng.js';
-import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, hookItems, equipId, addItem, activatePower, SLOTS } from './run.js';
+import { newRun, startFloor, onAnswered, afterBattle, chooseReward, useToolInRun, nextQuestion, useHintInRun, hookItems, equipId, addItem, activatePower, questionTimeMs, SLOTS } from './run.js';
 import { buy as shopBuy, leaveMerchant } from './shop.js';
 import { spin as slotSpin, evaluate as slotEvaluate, betFor, SYMBOLS } from './slots.js';
 import { getPower, POWER_CAP, HERMES_FAST_MUL } from './powers.js';
 import { awaken as awakenWeapon, canAwaken, rollPotential, sanitizePotential, weaponOf, GRADES } from './potential.js';
-import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock, rememberGender } from './meta.js';
+import { defaultMeta, recordAnswer, applyPlacement, endRun, buyUnlock, rememberGender, rememberDifficulty } from './meta.js';
+import { isDifficulty } from './difficulty.js';
 import { saveMeta, loadMeta, saveRun, loadRun, clearRun, setSaveFailHandler } from './save.js';
 import { startTimer, pauseTimer, resumeTimer, isLate, feedbackDelayMs, answerFrac } from './qtimer.js';
 import { placementPlan, placementResult } from './placement.js';
@@ -141,12 +142,8 @@ function itemById(id, zoneHint) {
 }
 
 // ---------- battle ----------
-function timeLimitMs(run) {
-  const ch = characterAt(run.character, run.level); // robot's timeMul rises with its evolution stage
-  const mul = hookItems(run)
-    .reduce((m, it) => m * (it.hooks && it.hooks.timeMul ? it.hooks.timeMul({}) : 1), 1);
-  return Math.round(B.timeLimitSec(run.zone) * ch.timeMul * mul * 1000);
-}
+// Character (robot: by evolution stage) × timeMul hooks × difficulty (run.questionTimeMs).
+const timeLimitMs = questionTimeMs;
 
 async function enterBattle() {
   let run = state.run;
@@ -402,6 +399,7 @@ const actions = {
     state.sel = state.sel || { character: 'adventurer', zone: Math.max(...zones) };
     state.sel.genders = { ...(state.meta.lastGender || {}), ...(state.sel.genders || {}) };
     if (!zones.includes(state.sel.zone)) state.sel.zone = Math.max(...zones);
+    if (!isDifficulty(state.sel.difficulty)) state.sel.difficulty = isDifficulty(state.meta.lastDifficulty) ? state.meta.lastDifficulty : 'normal';
     go('select');
   },
   selChar(id) { state.sel.character = id; render(); },
@@ -412,13 +410,15 @@ const actions = {
     render();
   },
   selZone(z) { if (state.meta.unlockedZones.includes(z)) { state.sel.zone = z; render(); } },
+  selDifficulty(d) { if (isDifficulty(d)) { state.sel.difficulty = d; render(); } },
   startRun() {
     const { character, zone } = state.sel;
+    const difficulty = isDifficulty(state.sel.difficulty) ? state.sel.difficulty : 'normal';
     state.res = null;
     const gender = (state.sel.genders || {})[character] || (state.meta.lastGender || {})[character] || 'f';
-    state.meta = rememberGender(state.meta, character, gender);
+    state.meta = rememberDifficulty(rememberGender(state.meta, character, gender), difficulty);
     persistMeta();
-    state.run = newRun(character, zone, state.meta, (Math.random() * 2 ** 32) >>> 0, gender);
+    state.run = newRun(character, zone, state.meta, (Math.random() * 2 ** 32) >>> 0, gender, difficulty);
     persistRun();
     enterBattle();
   },
@@ -560,9 +560,10 @@ async function debugBoot(screen) {
   const p = new URLSearchParams(location.search);
   const zone = Math.max(0, Math.min(7, Number(p.get('zone') ?? 6) || 0));
   const allZones = [0, 1, 2, 3, 4, 5, 6, 7];
-  state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 } };
+  state.meta = { ...defaultMeta(), points: 75, totalExp: 240, unlockedZones: allZones.slice(0, 7), placementDone: true, unlocks: ['start_potion'], wrongNotes: { x: 2, y: 1 },
+    best: { normal: { zone: 4, floor: 2, cleared: false }, hard: { zone: 1, floor: 5, cleared: false } } };
   const mkRun = () => {
-    let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42, p.get('gender') || 'f');
+    let r = newRun(p.get('char') || (p.get('fx') === 'revive' ? 'skeleton' : 'robot'), zone, state.meta, 42, p.get('gender') || 'f', p.get('diff') || 'normal'); // &diff=hard|hell
     r = { ...r, floor: Number(p.get('floor') || 3), gold: Number(p.get('gold') || 120) };
     for (const id of ['iron_sword', 'potion', 'eraser', 'hourglass', 'leather_armor', 'lucky_coin']) r = addItem(r, id);
     // &power=<id>[,<id>]: owned powers, ready to use
@@ -577,7 +578,7 @@ async function debugBoot(screen) {
     return chooseReward({ ...afterBattle(r, true), gold: Number(p.get('gold') || 120) }, null);
   };
   if (screen === 'title') { state.run = mkRun(); return go('title'); }
-  if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6, genders: p.get('gender') ? { [p.get('char') || 'skeleton']: p.get('gender') } : {} }; return go('select'); }
+  if (screen === 'select') { state.sel = { character: p.get('char') || 'skeleton', zone: 6, difficulty: isDifficulty(p.get('diff')) ? p.get('diff') : 'normal', genders: p.get('gender') ? { [p.get('char') || 'skeleton']: p.get('gender') } : {} }; return go('select'); }
   if (screen === 'merchant') {
     let r = await mkMerchantRun();
     // &potential=<grade>: the equipped weapon (mkRun) and the first weapon in stock carry a potential of that grade

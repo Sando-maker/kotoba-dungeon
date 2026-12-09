@@ -10,6 +10,7 @@ import { runHeroEl } from './hero.js';
 import { characterAt, evolutionStage, formName, isEvolving } from '../evolution.js';
 import { potentialText, potentialBlock, gradePill } from './potential_view.js';
 import { isTripleResonance } from '../potential.js';
+import { difficultyOf } from '../difficulty.js';
 
 const SLOT_NAME = { weapon: '무기', armor: '방어구', accessory: '장신구' };
 // The powerkill phase's line, by the power that killed (ui.killBy).
@@ -41,7 +42,10 @@ export function render(root, state, actions) {
   const res = fb && fb.result;
 
   // ---- HUD ----
+  const diff = difficultyOf(run.difficulty); // a small badge on hard / hell only
   const hud = h('header', { class: 'hud' },
+    diff.id === 'normal' ? null : h('span', { class: `hud-diff diff-${diff.id}`, title: `난이도 ${diff.name}: ${diff.desc}` },
+      h('span', { 'aria-hidden': 'true' }, diff.icon), diff.name),
     h('span', { class: 'hud-zone', title: zoneLabel(run.zone) }, h('span', { class: 'hide-sm' }, `구역 ${run.zone} · `), ZONES[run.zone] ? ZONES[run.zone].short : '?'),
     h('span', { class: 'hud-floor' }, run.floor === B.floorsPerZone ? '👑 보스층' : `${run.floor} / ${B.floorsPerZone}층`),
     h('span', { class: 'hud-gold', title: '골드', 'aria-label': `골드 ${run.gold || 0}` }, '💰 ', String(run.gold || 0)),

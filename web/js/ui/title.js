@@ -1,6 +1,7 @@
 import { CHARACTERS } from '../characters.js';
 import { spriteEl, heroSpriteKey } from '../sprites/index.js';
 import { h, ZONES, zoneLabel, CHAR_EMOJI } from '../uikit.js';
+import { DIFFICULTIES, DIFFICULTY_ORDER } from '../difficulty.js';
 
 // Title line-up: the five heroines (전사 in the middle), overlapping slightly so they fit at 375px.
 export const TITLE_PARTY = ['archer', 'mage', 'adventurer', 'rogue', 'pirate'];
@@ -45,6 +46,13 @@ export function render(root, state, actions) {
       h('div', {}, h('dt', {}, '영구 포인트'), h('dd', {}, String(meta.points))),
       h('div', {}, h('dt', {}, '가장 깊은 구역'), h('dd', {}, ZONES[deepest].short)),
       h('div', {}, h('dt', {}, '오답노트'), h('dd', {}, `${notes}문제`))),
+    // Best record per difficulty: deepest zone/floor reached (👑 정복 for a full clear), — when never played.
+    h('ul', { class: 'best-diff', 'aria-label': '난이도별 최고 기록' }, DIFFICULTY_ORDER.map((id) => {
+      const d = DIFFICULTIES[id];
+      const b = (meta.best || {})[id];
+      return h('li', { class: `diff-${id}` }, h('span', { class: 'best-name' }, h('span', { 'aria-hidden': 'true' }, d.icon), ` ${d.name}`),
+        h('span', { class: 'best-val' }, !b ? '—' : (b.cleared ? '👑 정복' : `구역 ${b.zone} · ${b.floor}층`)));
+    })),
     h('p', { class: 'keys-hint' }, h('kbd', {}, '1'), '–', h('kbd', {}, '4'), ' 답 고르기 · ', h('kbd', {}, 'H'), ' 힌트 · ', h('kbd', {}, 'Enter'), ' 계속')));
 
   actions.setKeys((e) => {
