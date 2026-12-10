@@ -1037,3 +1037,25 @@ h2, h3 { margin: 0; }
   .diff-btn { font-size: .9rem; }
   .diff-mul { flex-basis: 100%; text-align: center; line-height: 1; }
 }
+
+/* ---------- zone battle backdrops (img/bg/zoneN.png, 288×80, drawn with pixelcore) ---------- */
+/* A dark veil keeps the HP bars and names readable; the art shows most in the upper middle. */
+.arena[data-zone] {
+  background-color: #150f1a;
+  background-image:
+    linear-gradient(180deg, rgba(14, 10, 18, .18) 0%, rgba(14, 10, 18, .28) 50%, rgba(14, 10, 18, .82) 100%),
+    var(--zone-bg);
+  background-size: cover, cover;
+  background-position: center, center bottom;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .9), 0 0 6px rgba(0, 0, 0, .75);
+}
+.arena[data-zone="0"] { --zone-bg: url(../img/bg/zone0.png); }
+.arena[data-zone="1"] { --zone-bg: url(../img/bg/zone1.png); }
+.arena[data-zone="2"] { --zone-bg: url(../img/bg/zone2.png); }
+.arena[data-zone="3"] { --zone-bg: url(../img/bg/zone3.png); }
+.arena[data-zone="4"] { --zone-bg: url(../img/bg/zone4.png); }
+.arena[data-zone="5"] { --zone-bg: url(../img/bg/zone5.png); }
+.arena[data-zone="6"] { --zone-bg: url(../img/bg/zone6.png); }
+.arena[data-zone="7"] { --zone-bg: url(../img/bg/zone7.png); }

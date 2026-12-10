@@ -89,7 +89,7 @@ export function render(root, state, actions) {
     h('span', { class: 'hide-xs' }, `${label} `), h('span', { class: 'show-xs', 'aria-hidden': 'true' }, icon), String(n)) : null);
   const t = combo >= 10 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
 
-  const arena = h('section', { class: 'arena', 'aria-label': '전투' },
+  const arena = h('section', { class: 'arena', 'aria-label': '전투', 'data-zone': String(Math.max(0, Math.min(7, run.zone | 0))) },
     h('div', { class: pClass.join(' ') },
       heroBody,
       h('div', { class: 'f-info' },

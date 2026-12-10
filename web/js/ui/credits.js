@@ -23,7 +23,8 @@ export function render(root, state, actions) {
     h('section', { class: 'panel' },
       h('h3', { class: 'sec-title' }, '알아 두기'),
       h('p', {}, 'JLPT 공식 단어 목록은 존재하지 않으며, 한자검정 범위는 JIS 수준 기준의 근사치입니다.'),
-      h('p', { class: 'note' }, '문제와 정답은 모두 위 사전 데이터에서 자동으로 만들었습니다. 해설의 뜻은 사전의 영어 뜻(JMdict·KANJIDIC2)입니다.')),
+      h('p', { class: 'note' }, '문제와 정답은 모두 위 사전 데이터에서 자동으로 만들었습니다. 해설의 뜻은 사전의 영어 뜻(JMdict·KANJIDIC2)입니다.'),
+      h('p', { class: 'note' }, '구역별 전투 배경은 pixelcore(xikhar/pixelcore, MIT)로 그렸습니다.')),
     h('button', { class: 'btn btn-full', onclick: () => actions.go('title') }, '타이틀로')));
   actions.setKeys((e) => { if (e.key === 'Escape' || e.key === 'Enter') { actions.go('title'); return true; } return false; });
 }
