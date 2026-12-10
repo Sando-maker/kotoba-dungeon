@@ -77,3 +77,72 @@ class KanaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KanaStringTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tools.kana import zone0_string_items
+        cls.items = zone0_string_items(random.Random(5))
+
+    def test_hepburn(self):
+        from tools.kana import hepburn
+        self.assertEqual(hepburn("きって"), "kitte")
+        self.assertEqual(hepburn("しゃしん"), "shashin")
+        self.assertEqual(hepburn("カー"), "kā")
+        self.assertEqual(hepburn("ニュース"), "nyūsu")
+        self.assertEqual(hepburn("まっちゃ"), "matcha")
+
+    def test_string_rules(self):
+        from tools.kana import string_ok
+        self.assertTrue(string_ok("きって"))
+        self.assertFalse(string_ok("こう"))          # ō / ou / oo
+        self.assertFalse(string_ok("まっちゃ"))      # tch / cch
+        self.assertFalse(string_ok("ほんや"))        # n'ya
+        self.assertFalse(string_ok("しんぶん"))      # shinbun / shimbun
+        self.assertFalse(string_ok("はなぢ"))        # ji = じ / ぢ
+        self.assertFalse(string_ok("カー"))          # ー only where allowed
+        self.assertTrue(string_ok("カータ", katakana=True, allow_long=True))
+
+    def test_items(self):
+        from tools.kana import STRING_PLAN, hepburn, to_hira
+        self.assertEqual(len(self.items), sum(n for _, _, n in STRING_PLAN))
+        ids = [it["id"] for it in self.items]
+        self.assertEqual(len(ids), len(set(ids)))
+        single = {it["id"] for it in zone0_items(random.Random(1))}
+        self.assertFalse(single & set(ids))
+        for it in self.items:
+            sub = it["id"].split(":")[1]
+            d = it["distractors"]
+            self.assertGreaterEqual(len(d), 3)
+            self.assertNotIn(it["answer"], d)
+            if sub == "k2r":
+                self.assertEqual(hepburn(it["prompt"]), it["answer"])
+            elif sub == "r2k":
+                self.assertEqual(hepburn(it["answer"]), it["prompt"])
+                self.assertTrue(all(hepburn(x) != it["prompt"] for x in d))
+            else:
+                self.assertEqual(to_hira(it["prompt"]), to_hira(it["answer"]))
+                self.assertTrue(all(hepburn(x) != hepburn(it["answer"]) for x in d))
+
+    def test_audit_clean_and_catches_conventions(self):
+        from tools.audit_data import _kana_violations, romaji_variants
+        self.assertIn("sya", romaji_variants("しゃ"))
+        self.assertIn("kaa", romaji_variants("カー"))
+        self.assertIn("ou", "".join(romaji_variants("こう")))
+        for it in self.items:
+            self.assertEqual(_kana_violations(it), ([], []), it)
+        bad = {"id": "kana:k2r:しかく", "prompt": "しかく", "answer": "shikaku",
+               "distractors": ["sikaku", "chikaku", "shigaku"]}
+        self.assertEqual(_kana_violations(bad)[1], ["sikaku"])
+        bad = {"id": "kana:r2k:h:jika", "prompt": "jika", "answer": "じか",
+               "distractors": ["ぢか", "しか", "ちか"]}
+        self.assertEqual(_kana_violations(bad)[1], ["ぢか"])
+        bad = {"id": "kana:h2k:お", "prompt": "お", "answer": "オ",
+               "distractors": ["ヲ", "ア", "ス"]}
+        self.assertEqual(_kana_violations(bad)[1], ["ヲ"])
+
+    def test_homophone_kana_filtered(self):
+        for it in zone0_items(random.Random(1)):
+            for x in it["distractors"]:
+                self.assertNotIn({x, it["answer"]}, [{"お", "を"}, {"オ", "ヲ"}, {"o", "wo"}])

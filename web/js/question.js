@@ -73,8 +73,19 @@ function antiMinHitP(vals) {
 const VOICED = new Set(chars('がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ'));
 const marks = (s) => chars(String(s).replace(/[（）]/g, '')).reduce((n, ch) => n + 1 + (VOICED.has(ch) ? 1 : 0), 0);
 
+// Okurigana: would `text` still read as `reading` if each kanji run could read anything?
+// True for a wrong split that keeps the sound (美くしい for うつくしい), false when a kana
+// changed (美じい). Mirrors sounds_like() in tools/okurigana.py.
+const KANA_RUN = /^[ぁ-ゖ]+$/;
+export function soundsLike(text, reading) {
+  // Kana runs match themselves (hiragana needs no escaping), anything else any 1+ chars.
+  const runs = String(text).match(/[ぁ-ゖ]+|[^ぁ-ゖ]+/gu) || [];
+  const pat = runs.map((r) => (KANA_RUN.test(r) ? r : '.+')).join('');
+  return new RegExp(`^${pat}$`, 'u').test(String(reading));
+}
+
 // Shape penalty of a triple, lower is better (guess heuristics are handled separately).
-function shapeScore(answer, tri, type) {
+function shapeScore(answer, tri, type, prompt) {
   // kanji_kun okurigana tell: （…） on the answer but not the distractors, or vice versa.
   let s = 10 * tri.filter((d) => hasOkuri(d) !== hasOkuri(answer)).length;
   const la = chars(answer).length;
@@ -89,6 +100,9 @@ function shapeScore(answer, tri, type) {
     }
     s += Math.max(0, pos.size - 1);
   }
+  // Okurigana: within a cell, prefer a triple with a wrong split that still sounds like
+  // the prompt (see pickDistractors for the stronger, rate-checked preference).
+  if (type === 'okurigana' && !tri.some((d) => soundsLike(d, prompt))) s += 1;
   return s;
 }
 
@@ -144,29 +158,48 @@ function mixWeights(cells) {
 // decoy B with two of its own mutations (B is the centroid) is mixed about 3:1 with
 // triples where the answer is the centroid; a 4-way tie is neutral on its own.
 // A cell is drawn by weight, then a triple within it, both with rng.
-function pickDistractors(item, rng) {
-  const pool = [...new Set(item.distractors)].filter((d) => d !== item.answer);
-  if (pool.length <= 3) return rng.shuffle(pool);
+// Cells (see above) of the triples from `pool` that pass `keep`.
+function cellsOf(item, pool, keep) {
   const byKey = new Map();
   for (let i = 0; i < pool.length; i++) {
     for (let j = i + 1; j < pool.length; j++) {
       for (let k = j + 1; k < pool.length; k++) {
         const tri = [pool[i], pool[j], pool[k]];
+        if (keep && !keep(tri)) continue;
         const ch = [item.answer, ...tri];
         const T = totalDistances(ch);
         const v = [minHitP(T), antiMinHitP(T), minHitP(T.map((x) => -x)), minHitP(ch.map(marks))];
         const key = v.join('|');
         if (!byKey.has(key)) byKey.set(key, { v, best: Infinity, tris: [] });
         const cell = byKey.get(key);
-        const s = shapeScore(item.answer, tri, item.type);
+        const s = shapeScore(item.answer, tri, item.type, item.prompt);
         if (s < cell.best) { cell.best = s; cell.tris = [tri]; } else if (s === cell.best) cell.tris.push(tri);
       }
     }
   }
   const all = [...byKey.values()];
+  if (!all.length) return { cells: [], w: [], worst: Infinity };
   const top = Math.min(...all.map((x) => x.best)) + SHAPE_SLACK;
   const cells = all.filter((x) => x.best <= top);
   const w = mixWeights(cells);
+  let worst = 0;
+  for (let k = 0; k < cells[0].v.length; k++) worst = Math.max(worst, cells.reduce((acc, c, i) => acc + w[i] * c.v[k], 0));
+  return { cells, w, worst };
+}
+
+// Okurigana: use only triples with a sound-alike wrong split (美くしい for うつくしい) when
+// they can still be mixed to keep every guess at or below this hit rate; else all triples.
+const OKURI_ALIKE_MAX = 0.3;
+
+function pickDistractors(item, rng) {
+  const pool = [...new Set(item.distractors)].filter((d) => d !== item.answer);
+  if (pool.length <= 3) return rng.shuffle(pool);
+  let mix = null;
+  if (item.type === 'okurigana') {
+    const alike = cellsOf(item, pool, (tri) => tri.some((d) => soundsLike(d, item.prompt)));
+    if (alike.worst <= OKURI_ALIKE_MAX) mix = alike;
+  }
+  const { cells, w } = mix || cellsOf(item, pool, null);
   let u = rng.next(), pick = cells.length - 1;
   for (let i = 0; i < cells.length; i++) {
     if (w[i] <= 0) continue;

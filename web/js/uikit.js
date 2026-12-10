@@ -40,7 +40,7 @@ export const zoneLabel = (z) => `구역 ${z} · ${ZONES[z] ? ZONES[z].short : '?
 
 export const TYPE_LABELS = {
   kana: '가나', reading: '읽기', writing: '쓰기(한자 고르기)',
-  kanji_on: '음독', kanji_kun: '훈독', yoji: '사자성어',
+  kanji_on: '음독', kanji_kun: '훈독', yoji: '사자성어', okurigana: '오쿠리가나',
 };
 
 export function typeInstruction(item) {
@@ -48,6 +48,7 @@ export function typeInstruction(item) {
   if (item.type === 'kana') {
     const sub = String(item.id).split(':')[1];
     if (sub === 'k2r') return '이 가나의 발음(로마자)은?';
+    // r2k/h2k/k2h ids are kana:<sub>:<script?>:<text>; multi-kana strings share them.
     if (sub === 'r2k') return String(item.id).split(':')[2] === 'k' ? '이 발음의 가타카나는?' : '이 발음의 히라가나는?';
     if (sub === 'h2k') return '같은 소리의 가타카나는?';
     if (sub === 'k2h') return '같은 소리의 히라가나는?';
@@ -59,6 +60,7 @@ export function typeInstruction(item) {
     kanji_on: '이 한자의 음독(音読み)은?',
     kanji_kun: '이 한자의 훈독(訓読み)은?',
     yoji: '○에 들어갈 한자는?',
+    okurigana: '이 읽기에 맞는 표기(오쿠리가나)는?',
   }[item.type] || '';
 }
 
@@ -105,7 +107,7 @@ export function promptView(item) {
   const body = item.type === 'yoji'
     ? h('span', { class: 'ja', lang: 'ja' }, String(item.prompt).split(/(○)/).filter(Boolean).map(p => (p === '○' ? h('span', { class: 'blank' }, '○') : p)))
     : (latin ? h('span', { lang: 'en' }, item.prompt) : ja(item.prompt));
-  const sub = item.type === 'writing' && item.hint
+  const sub = (item.type === 'writing' || item.type === 'okurigana') && item.hint
     ? h('p', { class: 'qsub' }, h('span', { class: 'qsub-label' }, '뜻(영어)'), ' ', h('span', { lang: 'en' }, item.hint))
     : null;
   return h('div', { class: 'prompt-wrap' },

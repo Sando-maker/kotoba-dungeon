@@ -7,8 +7,8 @@ import random
 import re
 
 from tools.build_data import (
-    ALT_PAIRS, _select, build, build_items, kanji_banned_readings, lexicon, okurigana_index,
-    variant_groups,
+    ALT_PAIRS, _select, build, build_items, jlpt_kanji_levels, kanji_banned_readings,
+    lexicon, okurigana_index, variant_groups,
 )
 from tools.distractors import MAX_READING_DISTRACTORS, strip_okurigana
 from tools.audit_data import audit
@@ -212,9 +212,13 @@ class BuildItemsTest(unittest.TestCase):
         self.assertEqual(it["answer"], "たま")
         self.assertNotIn("へき", it["distractors"])
         self.assertNotIn("たま", it["distractors"])
+        levels = jlpt_kanji_levels(ENTRIES, JLPT, KANJI)
         for zone, items in self.zones.items():
-            if zone < 6:
-                self.assertFalse(any(i["type"].startswith("kanji_") for i in items))
+            if zone < 6:  # x3: only jouyou kanji, in the zone of their JLPT level
+                for i in items:
+                    if i["type"].startswith("kanji_"):
+                        self.assertIn(KANJI[i["prompt"]]["grade"], {1, 2, 3, 4, 5, 6, 8})
+                        self.assertEqual(levels[i["prompt"]], zone)
 
     def test_kanji_ban_includes_variant_readings(self):
         z, it = self.ids["k:乘:on"]
@@ -291,8 +295,8 @@ class BuildItemsTest(unittest.TestCase):
                 self.assertTrue(3 <= len(d) <= cap, it)
                 self.assertEqual(len(d), len(set(d)))
                 self.assertNotIn(it["answer"], d)
-                self.assertEqual("hint" in it, it["type"] == "writing", it)
-                if it["type"] == "writing":
+                self.assertEqual("hint" in it, it["type"] in ("writing", "okurigana"), it)
+                if it["type"] in ("writing", "okurigana"):
                     self.assertTrue(it["hint"])
 
     def test_audit_clean(self):
@@ -337,7 +341,7 @@ class BuildItemsTest(unittest.TestCase):
         self.assertEqual(len(audit(bad, KANJI, ENTRIES)), 1)
 
     def test_cap_prefers_pri(self):
-        zones = build_items(KANJI, ENTRIES, JLPT, seed=7, cap=2)
+        zones = build_items(KANJI, ENTRIES, JLPT, seed=7, cap=2, expand=False)
         self.assertEqual(len(zones[1]), 2)
         for it in zones[1]:
             seq = int(it["id"].split(":")[1])

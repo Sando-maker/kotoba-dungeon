@@ -48,6 +48,129 @@ def _equivalence(kanji):
     return eq
 
 
+# ---- kana: every romanisation a learner may legitimately write (audit-owned table) ----
+_ROMAJI_ALT = {
+    "し": ["shi", "si"], "ち": ["chi", "ti"], "つ": ["tsu", "tu"], "ふ": ["fu", "hu"],
+    "じ": ["ji", "zi"], "ぢ": ["ji", "di", "zi", "dji"], "づ": ["zu", "du", "dzu"],
+    "を": ["wo", "o"],  # modern を is "o" (revised Hepburn); particle は/へ are not kana spellings
+    "しゃ": ["sha", "sya"], "しゅ": ["shu", "syu"], "しょ": ["sho", "syo"],
+    "ちゃ": ["cha", "tya", "cya"], "ちゅ": ["chu", "tyu", "cyu"], "ちょ": ["cho", "tyo", "cyo"],
+    "じゃ": ["ja", "zya", "jya"], "じゅ": ["ju", "zyu", "jyu"], "じょ": ["jo", "zyo", "jyo"],
+    "ん": ["n", "n'", "nn", "m"],
+}
+_LONG = {"a": ["a", "aa", "ā", "â", "ah"], "i": ["i", "ii", "ī", "î", "ih"],
+         "u": ["u", "uu", "ū", "û", "uh"], "e": ["e", "ee", "ē", "ê", "ei", "eh"],
+         "o": ["o", "oo", "ō", "ô", "ou", "oh"]}
+
+
+def _kata2hira(s):
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
+
+
+def romaji_variants(kana, limit=4096):
+    """Every romanisation of a kana string under Hepburn (with/without macrons),
+    Kunrei/Nihon-shiki, wapuro-style long vowels, n'/m for ん, を as o. None if the
+    string has a kana outside the table."""
+    h = _kata2hira(kana)
+    syl, i = [], 0
+    while i < len(h):
+        two = h[i:i + 2]
+        if len(two) == 2 and two[1] in "ゃゅょ" and two in HIRAGANA:
+            syl.append(two)
+            i += 2
+        else:
+            syl.append(h[i])
+            i += 1
+    outs = {""}
+    pending_tsu = False
+    for x in syl:
+        if x == "っ":
+            pending_tsu = True
+            continue
+        if x == "ー":
+            new = set()
+            for o in outs:
+                if not o or o[-1] not in _LONG:
+                    return None
+                for alt in _LONG[o[-1]]:
+                    new.add(o[:-1] + alt)
+            outs = new
+            continue
+        if x not in HIRAGANA:
+            return None
+        alts = list(dict.fromkeys(_ROMAJI_ALT.get(x, []) + [HIRAGANA[x]]))
+        new = set()
+        for o in outs:
+            for a in alts:
+                if pending_tsu:
+                    for pre in {a[0], "t" if a.startswith("ch") else a[0],
+                                "c" if a.startswith("ch") else a[0]}:
+                        new.add(o + pre + a)
+                else:
+                    new.add(o + a)
+                # long vowels spelled with a vowel kana (おう, えい, ああ ...)
+                if x in "あいうえお" and o and o[-1] in _LONG and (
+                        x == "う" and o[-1] in "ou" or x == "い" and o[-1] in "ei"
+                        or x == {"a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}[o[-1]]):
+                    for alt in _LONG[o[-1]]:
+                        new.add(o[:-1] + alt)
+        outs = new
+        pending_tsu = False
+        if len(outs) > limit:
+            outs = set(sorted(outs)[:limit])
+    if pending_tsu:
+        return None
+    return outs
+
+
+def _hepburn_strict(kana):
+    """The game's convention: Hepburn, ー as a macron (shortest-path recomputation)."""
+    vs = romaji_variants(kana)
+    if vs is None:
+        return None
+    h = _kata2hira(kana)
+    out, tsu, i = "", False, 0
+    while i < len(h):
+        two = h[i:i + 2]
+        x = two if len(two) == 2 and two[1] in "ゃゅょ" and two in HIRAGANA else h[i]
+        i += len(x)
+        if x == "っ":
+            tsu = True
+            continue
+        if x == "ー":
+            out = out[:-1] + {"a": "ā", "i": "ī", "u": "ū", "e": "ē", "o": "ō"}[out[-1]]
+            continue
+        r = HIRAGANA[x]
+        out += (("t" if r.startswith("ch") else r[0]) + r) if tsu else r
+        tsu = False
+    return out if out in vs else None
+
+
+def _kana_violations(it):
+    """Leaks for a kana item: a distractor that is another valid answer."""
+    p, a, d = it["prompt"], it["answer"], it["distractors"]
+    sub = it["id"].split(":")[1]
+    errs, bad = [], []
+    if sub == "k2r":
+        vs = romaji_variants(p) or set()
+        if a not in vs:
+            errs.append("answer is not a romanisation of the prompt")
+        bad = [x for x in d if x in vs]
+    elif sub == "r2k":
+        if p not in (romaji_variants(a) or set()):
+            errs.append("answer kana does not romanise to the prompt")
+        bad = [x for x in d if p in (romaji_variants(x) or {p})]
+    elif sub in ("h2k", "k2h"):
+        if _kata2hira(p) != _kata2hira(a) or p == a:
+            errs.append("answer is not the prompt in the other script")
+        va = romaji_variants(a) or set()
+        bad = [x for x in d if _kata2hira(x) == _kata2hira(a)
+               or (romaji_variants(x) or va) & va]
+    else:
+        errs.append(f"unknown kana sub-type {sub}")
+    return errs, bad
+
+
 def audit(zones, kanji, entries):
     """Return a list of violation strings (empty = clean)."""
     readings_by_keb, kebs_by_reading = {}, {}
@@ -91,6 +214,79 @@ def audit(zones, kanji, entries):
 
     def same_class(a, b):
         return a == b or b in eq.get(a, ())
+
+    # ---- okurigana: may this spelling read as the prompt? (recomputed independently) ----
+    lone = {}
+    for lit in kanji:
+        rs = set(kanji[lit]["on"]) | set(kanji[lit]["kun"])
+        rs |= {d.split("（")[0] for d in kanji[lit].get("kun_display", ())}
+        rs |= readings_by_keb.get(lit, set()) | with_okurigana.get(lit, set())
+        lone[lit] = {r for r in rs if r}
+    voiced_pair = {}
+    for row in ("かが", "きぎ", "くぐ", "けげ", "こご", "さざ", "しじ", "すず", "せぜ", "そぞ",
+                "ただ", "ちぢ", "つづ", "てで", "とど", "はばぱ", "ひびぴ", "ふぶぷ", "へべぺ",
+                "ほぼぽ"):
+        for c in row:
+            voiced_pair[c] = set(row)
+
+    def reads_as(chars, part):
+        """Can the kanji string `chars` be read `part`? (JMdict reading of the string,
+        or a split into lone-kanji readings with rendaku / final っ)."""
+        if part in readings_by_keb.get(chars, ()):
+            return True
+        if not chars:
+            return not part
+        for r in lone.get(chars[0], ()):
+            n = len(r)
+            p = part[:n]
+            if len(p) != n:
+                continue
+            if p[0] != r[0] and p[0] not in voiced_pair.get(r[0], ()):
+                continue
+            if n > 1 and p[-1] != r[-1] and p[-1] != "っ":
+                continue
+            if p[1:-1] != r[1:-1]:
+                continue
+            if reads_as(chars[1:], part[n:]):
+                return True
+        return False
+
+    run_re = re.compile(f"({_HIRA}|[^ぁ-ゖ]+)")
+
+    def spells(text, reading):
+        runs = run_re.findall(text)
+
+        def go(i, pos):
+            if i == len(runs):
+                return pos == len(reading)
+            run = runs[i]
+            if re.fullmatch(_HIRA, run):
+                return reading.startswith(run, pos) and go(i + 1, pos + len(run))
+            return any(reads_as(run, reading[pos:end]) and go(i + 1, end)
+                       for end in range(pos + 1, len(reading) + 1))
+
+        return go(0, 0)
+
+    small = set("ゃゅょぁぃぅぇぉっゎ")
+
+    def okuri_malformed(x, ans):
+        runs = run_re.findall(x)
+        if not runs or re.fullmatch(_HIRA, runs[0]) or len(runs) < 2:
+            return True
+        if "".join(c for c in x if not "ぁ" <= c <= "ゖ") != \
+                "".join(c for c in ans if not "ぁ" <= c <= "ゖ"):
+            return True  # the kanji must stay the same, in the same order
+        for r in runs:
+            if not re.fullmatch(_HIRA, r):
+                continue
+            if r[0] in small or r[0] == "ー":
+                return True
+            for j, c in enumerate(r):
+                if c in "ゃゅょ" and (j == 0 or r[j - 1] not in "きしちにひみりぎじぢびぴ"):
+                    return True
+        if x[-1] == "っ" or re.search(r"([ぁ-ゖ])\1\1", x):
+            return True
+        return False
 
     kana_romaji = {**HIRAGANA, **KATAKANA}
     out = []
@@ -145,12 +341,27 @@ def audit(zones, kanji, entries):
                 bad = [x for x in d if it["prompt"].replace("○", x) in all_yoji
                        or is_real_word(it["prompt"].replace("○", x))
                        or same_class(it["answer"], x)]
+            elif t == "okurigana":
+                ans, reading = it["answer"], it["prompt"]
+                if reading not in readings_by_keb.get(ans, ()):
+                    out.append(f"{where}: answer is not a valid writing of the prompt")
+                if not re.search(_HIRA, ans) or re.match(_HIRA, ans):
+                    out.append(f"{where}: answer has no okurigana")
+                if not it.get("hint"):
+                    out.append(f"{where}: okurigana without hint")
+                malformed = [x for x in d if okuri_malformed(x, ans)]
+                if malformed:
+                    out.append(f"{where}: malformed okurigana distractors {malformed}")
+                bad = [x for x in d if is_real_word(x) or spells(x, reading)]
             elif t == "kana":
                 ans = it["answer"]
                 if ans in kana_romaji:  # kana answer: no distractor with the same romaji
                     bad = [x for x in d if kana_romaji.get(x) == kana_romaji[ans]]
                 else:
                     bad = []
+                errs, bad2 = _kana_violations(it)
+                out += [f"{where}: {e}" for e in errs]
+                bad += [x for x in bad2 if x not in bad]
             else:
                 bad = []
                 out.append(f"{where}: unknown type {t}")

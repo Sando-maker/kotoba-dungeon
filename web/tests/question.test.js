@@ -210,3 +210,55 @@ test('balance enemy ranges per zone', () => {
     }
   }
 });
+
+// ---- x3 data: okurigana and the new kana / JLPT kanji items ----
+import { soundsLike } from '../js/question.js';
+import { TYPE_LABELS, typeInstruction } from '../js/uikit.js';
+
+// builder output for すくない (zone 1)
+const OKURI = { id: 'o:1', type: 'okurigana', prompt: 'すくない', answer: '少ない', hint: 'few',
+  distractors: ['少くない', '少くな', '少くなり', '少くなしい', '少なみ', '少な', '少なに', '少なり', '少なひ', '少なち'] };
+test('okurigana: soundsLike and label', () => {
+  assert(soundsLike('美くしい', 'うつくしい'));
+  assert(soundsLike('少くない', 'すくない'));
+  assert(soundsLike('申うし込む', 'もうしこむ'));
+  assert(!soundsLike('美じい', 'うつくしい'));
+  assertEq(TYPE_LABELS.okurigana, '오쿠리가나');
+  assert(typeInstruction(OKURI).length > 0);
+});
+test('buildChoices: okurigana usually shows a sound-alike wrong split, guesses near chance', () => {
+  let alike = 0;
+  for (let s = 0; s < 200; s++) {
+    const { choices, answerIndex } = buildChoices(OKURI, makeRng(s));
+    assertEq(choices[answerIndex], '少ない');
+    assertEq(new Set(choices).size, 4);
+    if (choices.some((c, i) => i !== answerIndex && soundsLike(c, OKURI.prompt))) alike++;
+  }
+  // only sound-alike triples when they can be mixed to <= 0.30 per guess (true here)
+  assert(alike / 200 >= 0.9, 'sound-alike share ' + alike / 200);
+  const { c, a, p } = guessRates([OKURI], (s) => makeRng(s + 1), 800);
+  assert(c <= 0.32 && a <= 0.36 && p <= 0.32, `centroid ${c} anti ${a} plainest ${p}`);
+});
+const zoneRates = async (zone, filter, seed) => {
+  const z = await loadZone(zone);
+  const items = z.items.filter(filter);
+  const pick = makeRng(seed);
+  const sample = Array.from({ length: 300 }, () => items[pick.int(items.length)]);
+  return guessRates(sample, (n) => makeRng(seed * 7 + n), 300);
+};
+for (const [zone, type] of [[1, 'okurigana'], [3, 'okurigana'], [5, 'okurigana'], [1, 'kanji_kun'], [1, 'kanji_on'], [3, 'kanji_kun']]) {
+  test(`buildChoices: zone ${zone} ${type} centroid/plainest <= 0.32`, async () => {
+    const { c, a, p } = await zoneRates(zone, (i) => i.type === type, 700 + zone);
+    assert(c <= 0.32, `centroid ${c.toFixed(3)}`);
+    assert(a <= 0.36, `anti-centroid ${a.toFixed(3)}`);
+    assert(p <= 0.32, `plainest ${p.toFixed(3)}`);
+  });
+}
+test('buildChoices: zone 0 multi-kana strings centroid/plainest <= 0.32', async () => {
+  const multi = (i) => Array.from(i.prompt.replace(/[ゃゅょャュョ]/g, '')).length > 1 && !/^[a-zāīūēō']+$/.test(i.prompt)
+    || /^[a-zāīūēō]+$/.test(i.prompt) && Array.from(i.answer.replace(/[ゃゅょャュョ]/g, '')).length > 1;
+  const { c, a, p } = await zoneRates(0, multi, 900);
+  assert(c <= 0.32, `centroid ${c.toFixed(3)}`);
+  assert(a <= 0.36, `anti-centroid ${a.toFixed(3)}`);
+  assert(p <= 0.32, `plainest ${p.toFixed(3)}`);
+});
