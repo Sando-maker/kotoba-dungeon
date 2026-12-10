@@ -4,7 +4,8 @@ CLI: py -X utf8 -m tools.audit_data   (re-parses raw/, checks web/data/zone*.jso
 Exit code 1 if any violation is found.
 
 Deliberately independent of the build's exclusion helpers: every "valid" set is
-recomputed here from the parsed sources. Only the ALT_PAIRS data table is shared.
+recomputed here from the parsed sources. Only the ALT_PAIRS and KYOYO_FORMS data tables
+are shared.
 """
 import json
 import re
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from tools.build_data import ALT_PAIRS, load_raw
 from tools.kana import HIRAGANA, KATAKANA
+from tools.okurigana import KYOYO_FORMS
 from tools.sources import valid_readings
 
 _HIRA = "[ぁ-ゖ]+"
@@ -288,6 +290,88 @@ def audit(zones, kanji, entries):
             return True
         return False
 
+    # ---- okurigana word class / allowed later-start splits / search-only kebs ----
+    by_seq = {e["seq"]: e for e in entries}
+    verb_kebs = {k for e in entries
+                 if any(p.startswith("v") and p != "vs" for p in e.get("pos", ()))
+                 for k in e["kebs"]}
+    simple = re.compile(f"^([^ぁ-ゖ]+)({_HIRA})$")
+    ei_row = set("えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり")
+    i_to_u = dict(zip("いきぎしちにひびみり", "うくぐすつぬふぶむる"))
+
+    def okuri_word(e, keb):
+        m = simple.match(keb)
+        if not m or e is None:
+            return False
+        stem, tail = m.groups()
+        pos = e.get("pos", set())
+        if "exp" in pos or tail[0] in "をは":
+            return False
+        if any(p.startswith("v") and p != "vs" for p in pos) or "adj-i" in pos:
+            return True
+        if "adj-na" in pos and tail[-1] in "かた":
+            return True
+        return bool(pos & {"n", "n-adv", "n-suf"}) and bool(
+            {stem + tail + "る", stem + tail[:-1] + i_to_u.get(tail[-1], "?")} & verb_kebs)
+
+    # kanji -> {(kanji reading, first okurigana kana)} of one-kanji + okurigana kebs
+    okuri_sib = {}
+    for keb, readings in readings_by_keb.items():
+        head, tail = keb[:1], keb[1:]
+        if not tail or not re.fullmatch(_HIRA, tail) or re.fullmatch(_HIRA, head):
+            continue
+        for r in readings:
+            if r.endswith(tail) and len(r) > len(tail):
+                okuri_sib.setdefault(head, set()).add((r[:-len(tail)], tail[0]))
+
+    tails_of = {}
+    for keb in all_kebs:
+        m = simple.match(keb)
+        if m:
+            tails_of.setdefault(m.group(1), set()).add(m.group(2))
+
+    def shortened_other_word(ans, x):
+        """x = another word's spelling with leading okurigana dropped (鳴す for 鳴らす)."""
+        m, ma = simple.match(x), simple.match(ans)
+        if not m or not ma:
+            return False
+        return any(h != ma.group(2) and len(h) > len(m.group(2)) and h.endswith(m.group(2))
+                   for h in tails_of.get(m.group(1), ()))
+
+    it_reading = [""]
+
+    def later_start_bad(e, ans, x):
+        """x keeps the kanji and its okurigana is a proper suffix of the answer's: only
+        the ichidan e/i-row kana before る and the し of 〜しい may be absorbed."""
+        m = simple.match(ans)
+        if not m or not x.startswith(m.group(1)):
+            return False
+        stem, tail = m.groups()
+        xt = x[len(stem):]
+        if not xt or len(xt) >= len(tail) or not tail.endswith(xt):
+            return False
+        pos = e.get("pos", set()) if e else set()
+        if "v1" in pos and len(tail) == 2 and tail[1] == "る" and tail[0] in ei_row:
+            ok = xt == "る"
+        elif "adj-i" in pos and tail == "しい":
+            ok = xt == "い"
+        else:
+            return True
+        if not ok:
+            return True
+        # another word with the same kanji reading may own the short form (閉まる/閉る)
+        kanji_reading = it_reading[0][:len(it_reading[0]) - len(tail)]
+        return any(r == kanji_reading and c != tail[0]
+                   for r, c in okuri_sib.get(stem[-1], ()))
+
+    def search_only(it):
+        if not it["id"].startswith(("w:", "y:", "o:")):
+            return False
+        _, seq, keb = it["id"].split(":")[:3]
+        e = by_seq.get(int(seq))
+        return e is not None and bool(set(e.get("ke_inf", {}).get(keb, ()))
+                                      & {"sK", "rK", "oK", "iK"})
+
     kana_romaji = {**HIRAGANA, **KATAKANA}
     out = []
     for z, items in sorted(zones.items()):
@@ -295,6 +379,8 @@ def audit(zones, kanji, entries):
         for it in items:
             where = f"zone {z} {it['id']}"
             d = it["distractors"]
+            if search_only(it):
+                out.append(f"{where}: search-only / rare kanji form as the word")
             if it["id"] in ids:
                 out.append(f"{where}: duplicate id")
             ids.add(it["id"])
@@ -352,7 +438,14 @@ def audit(zones, kanji, entries):
                 malformed = [x for x in d if okuri_malformed(x, ans)]
                 if malformed:
                     out.append(f"{where}: malformed okurigana distractors {malformed}")
-                bad = [x for x in d if is_real_word(x) or spells(x, reading)]
+                e = by_seq.get(int(it["id"].split(":")[1]))
+                it_reading[0] = reading
+                if not okuri_word(e, ans):
+                    out.append(f"{where}: not an okurigana word (verb / adjective / "
+                               "derived noun, one kanji run + okurigana)")
+                bad = [x for x in d if is_real_word(x) or spells(x, reading)
+                       or x in KYOYO_FORMS or later_start_bad(e, ans, x)
+                       or shortened_other_word(ans, x)]
             elif t == "kana":
                 ans = it["answer"]
                 if ans in kana_romaji:  # kana answer: no distractor with the same romaji

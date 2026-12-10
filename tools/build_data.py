@@ -42,7 +42,9 @@ from tools.distractors import (
     writing_distractors, yoji_blank,
 )
 from tools.kana import zone0_items, zone0_string_items
-from tools.okurigana import could_spell, is_okurigana_keb, kanji_readings, okurigana_distractors
+from tools.okurigana import (
+    could_spell, kanji_readings, okurigana_distractors, okurigana_siblings, okurigana_tails,
+)
 from tools.sources import parse_jlpt_csv, parse_jmdict, parse_kanjidic, valid_readings
 from tools.zones import JOUYOU_GRADES, kanji_zone, word_zone
 
@@ -334,11 +336,65 @@ def _word_item(ctx, zone, kind, e, keb, reading, rng):
     return item if len(item["distractors"]) >= 3 else None
 
 
+SEARCH_ONLY = {"sK", "rK", "oK", "iK"}  # JMdict ke_inf: never shown as a correct spelling
+_WORD_CHARS_RE = re.compile("^[㐀-䶿一-鿿豈-﫿\U00020000-\U0002fa1fぁ-ゖァ-ヺー々]+$")
+
+
+def search_only(e, keb):
+    """Is `keb` a search-only / rare / outdated / irregular kanji form of entry e?"""
+    return bool(set(e.get("ke_inf", {}).get(keb, ())) & SEARCH_ONLY)
+
+
+_SIMPLE_OKURI_RE = re.compile("^[㐀-䶿一-鿿豈-﫿\U00020000-\U0002fa1f]+([ぁ-ゖ]+)$")
+_NA_TAIL_RE = re.compile("(か|た)$")  # 静か, 明らか, 鮮やか, 新た
+_I2U = dict(zip("いきぎしちにひびみり", "うくぐすつぬふぶむる"))
+
+
+def verb_kebs(entries):
+    """Every keb of an entry with a verb part of speech (v1, v5*, vk, vs-s ...)."""
+    return {k for e in entries if any(p.startswith("v") and p != "vs" for p in e.get("pos", ()))
+            for k in e["kebs"]}
+
+
+def okurigana_class(e, keb, verbs):
+    """Which okurigana word class `keb` is, or None if it is not one to quiz:
+    one kanji run + trailing hiragana, and a verb ("v1" for ichidan, "v"), an
+    i-adjective ("shii" when the okurigana is exactly しい, else "adj"), a na-adjective
+    stem ending in か/た (静か, 明らか, 新た), or a noun derived from a verb (休み <- 休む,
+    考え <- 考える). Particles, phrases, kana parts of nouns (実は, 奥さん, 花びら) fail."""
+    m = _SIMPLE_OKURI_RE.match(keb)
+    if not m:
+        return None
+    tail, stem = m.group(1), keb[:m.start(1)]
+    pos = e.get("pos", set())
+    if "exp" in pos or tail[0] in "をは":
+        return None  # phrases: 気をつける
+    if "v1" in pos:
+        return "v1"
+    if any(p.startswith("v") and p != "vs" for p in pos):
+        return "v"
+    if "adj-i" in pos:
+        return "shii" if tail == "しい" else "adj"
+    if "adj-na" in pos and _NA_TAIL_RE.search(tail):
+        return "adj"
+    if pos & {"n", "n-adv", "n-suf"}:
+        verb_forms = {stem + tail + "る"}
+        if tail[-1] in _I2U:
+            verb_forms.add(stem + tail[:-1] + _I2U[tail[-1]])
+        if verb_forms & verbs:
+            return "noun"
+    return None
+
+
 def _okurigana_item(ctx, e, keb, reading, rng):
-    """Okurigana item for a keb like 食べる (jouyou kanji only), or None. Skipped when the reading model
-    cannot even spell the answer (irregular readings: the could_spell guard would be
-    meaningless there) or the word has no English gloss for the hint."""
-    if not is_okurigana_keb(keb) or not e["glosses"]:
+    """Okurigana item for a keb like 食べる (see okurigana_class; jouyou kanji only), or
+    None. Skipped when the reading model cannot even spell the answer (irregular
+    readings: the could_spell guard would be meaningless there), for search-only kebs,
+    or without an English gloss for the hint."""
+    if not e["glosses"] or search_only(e, keb) or "uk" in e["misc"]:
+        return None
+    cls = okurigana_class(e, keb, ctx["verbs"])
+    if cls is None:
         return None
     ks = _KANJI_RE.findall(keb)
     if any(c not in ctx["kanji"] or ctx["kanji"][c]["grade"] not in JOUYOU_GRADES
@@ -347,7 +403,8 @@ def _okurigana_item(ctx, e, keb, reading, rng):
     if not could_spell(keb, reading, ctx["known"], ctx["readings_by_keb"]):
         return None
     d = okurigana_distractors(keb, reading, ctx["real_words"], ctx["known"],
-                              ctx["readings_by_keb"], rng)
+                              ctx["readings_by_keb"], rng, cls, ctx["siblings"],
+                              ctx["tails"])
     if len(d) < 3:
         return None
     return {"id": f"o:{e['seq']}:{keb}", "type": "okurigana", "prompt": reading,
@@ -408,17 +465,39 @@ def _kanji_item(ctx, lit, kind, tier, rng, level_pool=None):
             "answer": usable[0], "distractors": d, "gloss": _gloss(k["meanings"])}
 
 
-def jlpt_kanji_levels(entries, jlpt, kanji):
-    """Jouyou kanji -> zone (1-5) of the easiest JLPT level whose words (first keb)
-    use it."""
+def _word_levels(entries, jlpt, kanji):
+    """Jouyou kanji -> sorted zones (1-5) of the JLPT words (first keb) that use it."""
     out = {}
     for e in entries:
         level = jlpt.get(e["seq"])
         if level is None or not e["kebs"]:
             continue
-        for ch in _KANJI_RE.findall(e["kebs"][0]):
+        for ch in set(_KANJI_RE.findall(e["kebs"][0])):
             if ch in kanji and kanji[ch]["grade"] in JOUYOU_GRADES:
-                out[ch] = min(out.get(ch, 9), 6 - level)
+                out.setdefault(ch, []).append(6 - level)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def jlpt_kanji_levels(entries, jlpt, kanji):
+    """Jouyou kanji -> zone 1-5. KANJIDIC's (pre-2010) JLPT level decides: 4 -> N5 (zone
+    1), 3 -> N4 (2), 2 -> N3 if the median JLPT word using it is N3 or easier, else N2
+    (zone 3 / 4), 1 or none -> N1 (5). The easiest word list alone would put 麗/椅/鍵 in
+    N5 (綺麗, 椅子)."""
+    words = _word_levels(entries, jlpt, kanji)
+    out = {}
+    for lit, k in kanji.items():
+        if k["grade"] not in JOUYOU_GRADES:
+            continue
+        old = k.get("jlpt")
+        if old == 4:
+            out[lit] = 1
+        elif old == 3:
+            out[lit] = 2
+        elif old == 2:
+            ws = words.get(lit)
+            out[lit] = 3 if ws and ws[(len(ws) - 1) // 2] <= 3 else 4
+        else:
+            out[lit] = 5
     return out
 
 
@@ -428,29 +507,41 @@ def _freq_rank(e):
     return min(ranks) if ranks else 49
 
 
+HIGH_FREQ = {"ichi1", "spec1", "spec2"}
+EXTRA_SHIFT = 1      # non-JLPT words go one zone above their hardest kanji (白書: not N5)
+NEWS_ONLY_SHIFT = 2  # news-only common words two zones above (答弁, 次官); max zone 5
+
+
 def _extra_words(entries, jlpt, levels):
-    """(zone, entry, keb, reading) for common non-JLPT words: first keb has kanji, every
-    kanji has a JLPT level (so jouyou), not uk / yoji / kana reading, and the entry has
-    a priority tag. PRI_TAGS words come first (most frequent first), then words with
-    only other tags (news2, ichi2, spec1/2, gai1). zone = the hardest level among its
-    kanji. These words get no zone from word_zone (all-jouyou, not JLPT, not yoji), so
-    their ids are new."""
+    """(zone, entry, keb, reading) for common non-JLPT words: first keb has kanji, only
+    kanji/kana (no digits: １２月), every kanji has a JLPT level (so jouyou), not uk /
+    yoji / search-only / kana reading. ichi1 or spec1/2 words go EXTRA_SHIFT zones above
+    their hardest kanji; news-only words (news1 / nfXX without those) NEWS_ONLY_SHIFT
+    zones above (答弁, 次官 are not N5 words); anything else is skipped. Most frequent first
+    (high-frequency tier, then nf rank). These words get no zone from word_zone
+    (all-jouyou, not JLPT, not yoji), so their ids are new."""
     out = []
     for e in entries:
         if e["seq"] in jlpt or not e["kebs"] or "uk" in e["misc"] or "yoji" in e["misc"]:
             continue
-        if not e["pri"]:
+        pri = e["pri"]
+        if pri & HIGH_FREQ:
+            tier, shift = 0, EXTRA_SHIFT
+        elif pri & PRI_TAGS:
+            tier, shift = 1, NEWS_ONLY_SHIFT
+        else:
             continue
         keb = e["kebs"][0]
+        if search_only(e, keb) or not _WORD_CHARS_RE.match(keb):
+            continue
         ks = _KANJI_RE.findall(keb)
         if not ks or any(c not in levels for c in ks):
             continue
         reading = _first_valid_reading(e, keb)
         if not is_hiragana(reading):
             continue
-        tier = 0 if e["pri"] & PRI_TAGS else 1
-        out.append(((tier, _freq_rank(e), e["seq"]), max(levels[c] for c in ks), e, keb,
-                    reading))
+        z = min(5, max(levels[c] for c in ks) + shift)
+        out.append(((tier, _freq_rank(e), e["seq"]), z, e, keb, reading))
     out.sort(key=lambda x: x[0])
     return [(z, e, keb, r) for _, z, e, keb, r in out]
 
@@ -481,7 +572,7 @@ def _expand(ctx, zones, entries, jlpt, seed):
             continue
         keb = e["kebs"][0]
         reading = _first_valid_reading(e, keb)
-        if not is_hiragana(reading):
+        if not is_hiragana(reading) or not _WORD_CHARS_RE.match(keb):
             continue
         it = _okurigana_item(ctx, e, keb, reading, rng)
         if it is not None:
@@ -502,6 +593,20 @@ def _expand(ctx, zones, entries, jlpt, seed):
             if it is not None:
                 zones[z].append(it)
     return zones
+
+
+def _clone(rng):
+    r = random.Random()
+    r.setstate(rng.getstate())
+    return r
+
+
+def _search_only_item(it, by_seq):
+    if not it["id"].startswith(("w:", "y:", "o:")):
+        return False
+    _, seq, keb = it["id"].split(":")[:3]
+    e = by_seq.get(int(seq))
+    return e is not None and search_only(e, keb)
 
 
 def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP_X3, kanji_share=KANJI_SHARE,
@@ -546,8 +651,22 @@ def build_items(kanji, entries, jlpt, seed=SEED, cap=CAP_X3, kanji_share=KANJI_S
             if it["id"] not in seen:
                 seen.add(it["id"])
                 uniq.append((pri, it))
+        pre = {it["id"] for it in _select(uniq, _clone(rng), CAP, kanji_share)}
         zones[z] = _select(uniq, rng, cap, kanji_share)
+        # items the old 4,000 cap left out are new: no digit kebs there (１０分)
+        zones[z] = [it for it in zones[z] if it["id"] in pre
+                    or not it["id"].startswith(("w:", "y:"))
+                    or _WORD_CHARS_RE.match(it["id"].split(":")[2])]
+    # Search-only spellings (居らっしゃる, 間誤付く: JMdict ke_inf sK/rK/oK/iK) are never a
+    # correct answer. Dropped after selection so the rng stream, and every other item,
+    # stays exactly as before.
+    by_seq = {e["seq"]: e for e in entries}
+    for z in range(1, 8):
+        zones[z] = [it for it in zones[z] if not _search_only_item(it, by_seq)]
     if expand:
+        ctx["verbs"] = verb_kebs(entries)
+        ctx["siblings"] = okurigana_siblings(readings_by_keb)
+        ctx["tails"] = okurigana_tails(all_kebs)
         ctx["known"] = kanji_readings(kanji, readings_by_keb, okuri)
         zones = _expand(ctx, zones, entries, jlpt, seed + EXTRA_SEED)
     return zones

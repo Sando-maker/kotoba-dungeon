@@ -11,7 +11,8 @@ not after an i-row kana, a final っ, っ before a vowel/ん/voiced kana, a kana
 times in a row).
 
 Shapes (all keep the kanji and their order):
-- boundary shifts: okurigana starts 1-2 kana later (食べる -> 食る) or earlier, taking
+- boundary shifts: okurigana starts one kana later only for an ichidan 〜Xる / 〜しい
+  adjective ending (食べる -> 食る, 正しい -> 正い; later_start_ok), or 1-2 earlier, taking
   the end of the kanji's reading (美しい -> 美くしい, 少ない -> 少くない); a run never
   becomes empty, so a whole okurigana run is never dropped (受け付け -> 受付け is a
   real, allowed form and must never be offered as wrong);
@@ -128,20 +129,34 @@ _COLUMNS = ["あかさたなはまやらわ", "いきしちにひみり", "う�
 _COLUMN_OF = {c: col for col in _COLUMNS for c in col}
 
 
-def _mutations(segs):
-    """First-order changes of a segment list (stable order)."""
+_EI_ROW = set("えけげせぜてでねへべぺめれいきぎしじちぢにひびぴみり")
+
+
+def later_start_ok(cls, run):
+    """May the kanji absorb the first okurigana kana (the okurigana start one kana later)?
+    Only where that kana is the 通則1 inflectional ending with no 許容 spelling: the e/i-row
+    kana of an ichidan verb's 〜Xる (食べる -> 食る, wrong) and the し of an 〜しい adjective
+    (正しい -> 正い, wrong). Elsewhere a later start is often an officially allowed (許容)
+    spelling (起る, 終る, 恐しい, 動す, 始り) and must never be offered as wrong."""
+    if cls == "v1":
+        return len(run) == 2 and run[1] == "る" and run[0] in _EI_ROW
+    if cls == "shii":
+        return run == "しい"
+    return False
+
+
+def _mutations(segs, cls=None):
+    """First-order changes of a segment list (stable order). `cls`: okurigana_class of
+    the answer (enables the one allowed later-start shift, see later_start_ok)."""
     out = []
     last = len(segs) - 1
     for i, (kind, t, r) in enumerate(segs):
         if kind != "H" or i == 0 or segs[i - 1][0] != "K":
             continue
         _, kt, kr = segs[i - 1]
-        # okurigana starts later (the kanji absorbs the first n kana): final run only;
-        # dropping kana inside a compound (取り扱う -> 取扱う) is often an allowed form
-        if i == last:
-            for n in (1, 2):
-                if len(t) > n:
-                    out.append(segs[:i - 1] + [("K", kt, kr + t[:n]), ("H", t[n:], t[n:])])
+        # okurigana starts one kana later (the kanji absorbs it): see later_start_ok
+        if i == last and later_start_ok(cls, t):
+            out.append(segs[:i - 1] + [("K", kt, kr + t[:1]), ("H", t[1:], t[1:])])
         # okurigana starts earlier: it takes the last n kana of the kanji's reading
         for n in (1, 2):
             if len(kr) > n:
@@ -173,12 +188,12 @@ def _mutations(segs):
     return out
 
 
-def okurigana_candidates(segs):
+def okurigana_candidates(segs, cls=None):
     """(first_order, second_order_by_first) candidate texts, well-formed only."""
     answer = text_of(segs)
     first, seen = [], {answer}
     firsts = []
-    for m in _mutations(segs):
+    for m in _mutations(segs, cls):
         t = text_of(m)
         if t not in seen and okurigana_well_formed(m, segs):
             seen.add(t)
@@ -277,10 +292,56 @@ def sounds_like(text, reading):
     return bool(re.fullmatch(pat, reading))
 
 
-def okurigana_distractors(keb, reading, real_words, known, readings_by_keb, rng):
-    """Distractors for an okurigana item, or [] (fewer than MIN_DISTRACTORS, no unique
-    alignment, or no wrong split that still sounds like the reading: an item whose
-    wrong answers all change the sound only tests kana, not okurigana).
+# Officially allowed (許容) spellings from 送り仮名の付け方 (通則1/2/4/6 examples): never
+# a wrong answer, even when JMdict happened not to list one. Checked again in the audit.
+KYOYO_FORMS = {
+    # 通則1 許容
+    "表わす", "著わす", "現われる", "行なう", "断わる", "賜わる",
+    # 通則2 許容
+    "浮ぶ", "生れる", "押える", "捕える", "晴やか", "積る", "聞える", "当る", "終る", "変る",
+    # 通則4 許容 (nouns)
+    "曇", "届", "願", "晴", "当り", "代り", "向い", "狩", "答", "問", "祭", "群", "憩",
+    # 通則6 許容 (compounds)
+    "書抜く", "申込む", "打ち合せる", "打合せる", "向い合せる", "聞苦しい", "待遠しい",
+    "田植", "封切", "落書", "雨上り", "日当り", "夜明し", "入江", "飛火", "合せ鏡",
+    "預り金", "抜駆け", "暮し向き", "売上げ", "売上", "取扱い", "取扱", "乗換え", "乗換",
+    "引換え", "引換", "申込み", "申込", "移り変り", "有難み", "待遠しさ", "立ち居振舞い",
+    "立居振舞い", "立居振舞", "呼出し電話", "呼出電話",
+}
+
+
+def okurigana_tails(kebs):
+    """kanji run -> {okurigana} over JMdict kebs of one kanji run + hiragana (鳴: らす, く,
+    る ...). A wrong answer equal to such a word with leading okurigana dropped (鳴す for
+    鳴らす, 疑しい for 疑わしい, 刺る for 刺さる) is that word's allowed (許容) short spelling."""
+    out = {}
+    for k in kebs:
+        m = re.match(f"^({_KANJI_CH}+)([ぁ-ゖ]+)$", k)
+        if m:
+            out.setdefault(m.group(1), set()).add(m.group(2))
+    return out
+
+
+def okurigana_siblings(readings_by_keb):
+    """kanji -> {(kanji reading, first okurigana kana)} over JMdict kebs of one kanji +
+    hiragana (閉まる -> 閉: (し, ま)). Used to block a later-start split when another word
+    with the same kanji reading starts its okurigana differently: 閉める -> 閉る is the
+    allowed short spelling of 閉まる."""
+    out = {}
+    for k, rs in readings_by_keb.items():
+        if len(k) < 2 or not all("ぁ" <= c <= "ゖ" for c in k[1:]) or "ぁ" <= k[0] <= "ゖ":
+            continue
+        tail = k[1:]
+        for r in rs:
+            if r.endswith(tail) and len(r) > len(tail):
+                out.setdefault(k[0], set()).add((r[:-len(tail)], tail[0]))
+    return out
+
+
+def okurigana_distractors(keb, reading, real_words, known, readings_by_keb, rng, cls=None,
+                          siblings=None, tails=None):
+    """Distractors for an okurigana item, or [] (fewer than MIN_DISTRACTORS or no unique
+    alignment). Sound-alike wrong splits (美くしい) come first when there are any.
     `real_words` supports `in` (every JMdict keb, variant-folded); `known` is
     kanji_readings(...). A candidate that could_spell the reading is never used.
     Sound-alike first-order candidates (boundary shifts) are always kept."""
@@ -288,16 +349,34 @@ def okurigana_distractors(keb, reading, real_words, known, readings_by_keb, rng)
     if segs is None:
         return []
 
-    def ok(t):
-        return (t != keb and t not in real_words
-                and not could_spell(t, reading, known, readings_by_keb))
+    tail = segs[-1][1] if segs[-1][0] == "H" else ""
+    head = keb[:len(keb) - len(tail)]
 
-    first, second = okurigana_candidates(segs)
+    def later_start(t):
+        # same kanji, okurigana = a proper suffix of the answer's (kanji absorbed kana)
+        return (tail and t.startswith(head) and len(t) < len(keb)
+                and tail.endswith(t[len(head):]) and t[len(head):] != "")
+
+    def ok(t):
+        if t == keb or t in real_words or t in KYOYO_FORMS:
+            return False
+        m = re.match(f"^({_KANJI_CH}+)([ぁ-ゖ]+)$", t)
+        if m and any(h != tail and len(h) > len(m.group(2)) and h.endswith(m.group(2))
+                     for h in (tails or {}).get(m.group(1), ())):
+            return False  # a shortened (許容) spelling of another word: 鳴す (鳴らす)
+        if later_start(t):
+            if not (later_start_ok(cls, tail) and t == head + tail[1:]):
+                return False
+            kr = segs[-2][2]
+            if any(r == kr and c != tail[0]
+                   for r, c in (siblings or {}).get(head[-1], ())):
+                return False
+        return not could_spell(t, reading, known, readings_by_keb)
+
+    first, second = okurigana_candidates(segs, cls)
     first = [t for t in first if ok(t)]
     rng.shuffle(first)
     alike = [t for t in first if sounds_like(t, reading)]
-    if not alike:
-        return []
     m = marks(keb)
     # Pool for question.js, which always shows a sound-alike (shape penalty) and mixes
     # triples so the centroid / plainest guesses hit ~1 in 4. That needs, besides the

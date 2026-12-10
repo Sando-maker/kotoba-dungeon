@@ -15,9 +15,9 @@
 export const DIFFICULTIES = {
   normal: { id: 'normal', name: '보통', icon: '🛡️', desc: '기본 난이도. 처음이라면 여기서부터.',
     enemyHpMul: 1, enemyAtkMul: 1, timeMul: 1, priceMul: 1, healMul: 1, blockMul: 1, reviveHp: 0.5, reviveCap: null, pointsMul: 1 },
-  hard: { id: 'hard', name: '어려움', icon: '⚔️', desc: '적이 더 아프게 때리고 시간이 짧다. 포인트 ×1.5',
+  hard: { id: 'hard', name: '어려움', icon: '⚔️', desc: '적이 더 아프고 시간이 짧다. 가격 ×1.25, 방벽·회피 70%. 포인트 ×1.5',
     enemyHpMul: 1.05, enemyAtkMul: 1.5, timeMul: 0.85, priceMul: 1.25, healMul: 1, blockMul: 0.7, reviveHp: 0.4, reviveCap: null, pointsMul: 1.5 },
-  hell: { id: 'hell', name: '지옥', icon: '🔥', desc: '실수 몇 번이면 끝. 회복은 절반. 포인트 ×2.5',
+  hell: { id: 'hell', name: '지옥', icon: '🔥', desc: '실수 몇 번이면 끝. 가격 ×1.5, 방벽·회피 30%, 부활 1회, 회복 절반. 포인트 ×2.5',
     enemyHpMul: 1.15, enemyAtkMul: 2.2, timeMul: 0.7, priceMul: 1.5, healMul: 0.5, blockMul: 0.3, reviveHp: 0.3, reviveCap: 1, pointsMul: 2.5 },
 };
 export const DIFFICULTY_ORDER = ['normal', 'hard', 'hell'];

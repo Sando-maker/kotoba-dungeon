@@ -17,17 +17,18 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 def K(literal, grade, row, radical, on, kun=(), meanings=("m",), variants=(),
-      kun_display=None):
-    return {"literal": literal, "grade": grade, "jis_row": row, "radical": radical,
+      kun_display=None, jlpt=None):
+    return {"literal": literal, "grade": grade, "jlpt": jlpt, "jis_row": row, "radical": radical,
             "on": list(on), "kun": list(kun), "meanings": list(meanings),
             "variants": list(variants),
             "kun_display": list(kun_display if kun_display is not None else kun)}
 
 
-def E(seq, kebs, rebs, glosses=("g",), misc=(), pri=()):
+def E(seq, kebs, rebs, glosses=("g",), misc=(), pri=(), pos=(), ke_inf=None):
     return {"seq": seq, "kebs": list(kebs),
             "rebs": [{"text": r, "restr": []} if isinstance(r, str) else r for r in rebs],
-            "glosses": list(glosses), "misc": set(misc), "pri": set(pri)}
+            "glosses": list(glosses), "misc": set(misc), "pri": set(pri), "pos": set(pos),
+            "ke_inf": {k: set(v) for k, v in (ke_inf or {}).items()}}
 
 
 KANJI = {k["literal"]: k for k in [

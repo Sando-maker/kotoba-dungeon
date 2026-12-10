@@ -24,8 +24,8 @@ _VARIANT_TYPES = {"jis208", "jis212", "jis213", "ucs"}
 
 
 def parse_kanjidic(path):
-    """Return {literal: {literal, grade, jis_row, radical, on, kun, kun_display,
-    meanings, variants}}.
+    """Return {literal: {literal, grade, jlpt, jis_row, radical, on, kun, kun_display,
+    meanings, variants}} (jlpt: KANJIDIC's pre-2010 level 4..1, or None).
 
     `kun` is stripped of '.'/'-' (ひ.る -> ひる); `kun_display` is parallel to it and
     keeps the okurigana boundary as full-width parentheses (ひ（る）).
@@ -43,6 +43,7 @@ def parse_kanjidic(path):
                 continue
             literal = elem.findtext("literal")
             grade = elem.findtext("misc/grade")
+            kd_jlpt = elem.findtext("misc/jlpt")
             jis_row = None
             for cp in elem.findall("codepoint/cp_value"):
                 code_to_literal[(cp.get("cp_type"), cp.text.lower())] = literal
@@ -77,6 +78,7 @@ def parse_kanjidic(path):
             result[literal] = {
                 "literal": literal,
                 "grade": int(grade) if grade else None,
+                "jlpt": int(kd_jlpt) if kd_jlpt else None,  # old 4-level JLPT (4 easiest)
                 "jis_row": jis_row,
                 "radical": radical,
                 "on": on,
@@ -115,7 +117,10 @@ def _jmdict_lines(f):
 
 
 def parse_jmdict(path):
-    """Return list of {seq, kebs, rebs[{text, restr}], glosses, misc, pri}."""
+    """Return list of {seq, kebs, rebs[{text, restr}], glosses, misc, pri, pos, ke_inf}.
+
+    pos: part-of-speech entity names of all senses (v1, v5r, adj-i, n, ...);
+    ke_inf: {keb: {info names}} for kebs with <ke_inf> (sK search-only, rK rare, ...)."""
     entries = []
     parser = ET.XMLPullParser(["end"])
     with _open_text(path) as f:
@@ -137,6 +142,9 @@ def parse_jmdict(path):
                     "glosses": [g.text for g in elem.findall("sense/gloss")],
                     "misc": {m.text for m in elem.findall("sense/misc")},
                     "pri": pri,
+                    "pos": {p.text for p in elem.findall("sense/pos")},
+                    "ke_inf": {k.findtext("keb"): {i.text for i in k.findall("ke_inf")}
+                               for k in elem.findall("k_ele") if k.findall("ke_inf")},
                 })
                 elem.clear()
     return entries
