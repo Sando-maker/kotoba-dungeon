@@ -6,8 +6,9 @@ import { CHARACTER_SPRITES } from '../js/sprites/characters.js';
 import { MALE_HERO_SPRITES } from '../js/sprites/heroes_m.js';
 import { EVOLUTION_SPRITES } from '../js/sprites/evolutions.js';
 import { HD_HERO_SPRITES } from '../js/sprites/heroes_hd.js';
+import { HD_MONSTER_SPRITES } from '../js/sprites/monsters_hd.js';
 import { HUMAN_CLASSES } from '../js/characters.js';
-import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
+import { SPRITES, BASE_SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
 import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
 import { SYMBOLS } from '../js/slots.js';
 import { render as renderGallery } from '../js/ui/sprites.js';
@@ -134,8 +135,8 @@ test('sprites: palette extension keeps the original 16 colours at their indices 
   assertEq(PALETTE_KEYS.slice(0, 16), '0123456789abcdef');
 });
 test('sprites: new monsters resolve by name (32x32), new bosses 48x48', () => {
-  for (const n of NEW_MONSTERS) { const k = spriteKeyForEnemy(n); assert(k && SPRITES[k], n); assertEq([SPRITES[k].w, SPRITES[k].h], [32, 32], n); }
-  for (const n of NEW_BOSSES) { const k = spriteKeyForEnemy(n); assert(k && SPRITES[k], n); assertEq([SPRITES[k].w, SPRITES[k].h], [48, 48], n); }
+  for (const n of NEW_MONSTERS) { const k = spriteKeyForEnemy(n); assert(k && BASE_SPRITES[k], n); assertEq([BASE_SPRITES[k].w, BASE_SPRITES[k].h], [32, 32], n); }
+  for (const n of NEW_BOSSES) { const k = spriteKeyForEnemy(n); assert(k && BASE_SPRITES[k], n); assertEq([BASE_SPRITES[k].w, BASE_SPRITES[k].h], [48, 48], n); }
 });
 test('sprites: every power has a 32x32 spirit power_<id> with idle x2', () => {
   for (const p of POWERS) {
@@ -163,7 +164,7 @@ test('sprites: every slot symbol has slot_<symbol> at 16x16 or 24x24', () => {
 });
 test('sprites: new sprites have a closed 1px dark outline, a transparent border and real colour', () => {
   for (const key of newKeys()) {
-    const s = SPRITES[key];
+    const s = BASE_SPRITES[key];
     for (const [fname, frames] of Object.entries(s.frames)) {
       frames.forEach((rows, i) => {
         const at = (x, y) => (y < 0 || y >= s.h || x < 0 || x >= s.w ? '.' : rows[y][x]);
@@ -187,7 +188,7 @@ test('sprites: all 30 normal monsters are 32x32 with a closed outline, transpare
   assertEq(names.length, 30);
   for (const name of names) {
     const key = spriteKeyForEnemy(name);
-    const s = SPRITES[key];
+    const s = BASE_SPRITES[key];
     assertEq([s.w, s.h], [32, 32], name);
     s.frames.idle.forEach((rows, i) => {
       const at = (x, y) => (y < 0 || y >= 32 || x < 0 || x >= 32 ? '.' : rows[y][x]);
@@ -210,7 +211,7 @@ test('sprites: all 11 bosses are 48x48 with a closed outline, transparent border
   assertEq(names.length, 11);
   for (const name of names) {
     const key = spriteKeyForEnemy(name);
-    const s = SPRITES[key];
+    const s = BASE_SPRITES[key];
     assertEq([s.w, s.h], [48, 48], name);
     assertEq(s.frames.idle.length, 2, name);
     assert(s.frames.idle[0].join('') !== s.frames.idle[1].join(''), `${key} idle frames differ`);
@@ -386,5 +387,44 @@ test('sprites: HD heroes are 96x96 at density 2 (shown as 48x48), idle x2 + atta
     const el = spriteEl(key, { scale: 2 });
     assertEq([el.style.width, el.style.height], ['96px', '96px'], `${key} shows in a 48x48 box`);
     assertEq(el.style.getPropertyValue('--sw'), '48', `${key} --sw`);
+  }
+});
+
+test('sprites: HD monsters are 96x96 at density 3 (shown as 32x32), idle x2 that differ, outline closed, palette-only, on the floor', () => {
+  const keys = Object.keys(HD_MONSTER_SPRITES);
+  assert(keys.length >= 14, `${keys.length} HD monsters`);
+  const enemyKeys = new Set(enemyNames(MONSTERS).map(spriteKeyForEnemy));
+  for (const key of keys) {
+    const s = HD_MONSTER_SPRITES[key];
+    assert(enemyKeys.has(key), `${key} is a monster sprite key`);
+    assert(SPRITES[key] === s, `${key} replaces the 32x32 grid`);
+    assertEq([s.w, s.h, s.dens], [96, 96, 3], key);
+    assertEq(Object.keys(s.frames), ['idle'], key);
+    assertEq(s.frames.idle.length, 2, key);
+    assert(s.frames.idle[0].join('') !== s.frames.idle[1].join(''), `${key} idle frames differ`);
+    s.frames.idle.forEach((rows, i) => {
+      assertEq(rows.length, 96, `${key}[${i}] rows`);
+      const at = (x, y) => (y < 0 || y >= 96 || x < 0 || x >= 96 ? '.' : rows[y][x]);
+      const used = new Set();
+      for (let y = 0; y < 96; y++) {
+        assertEq(rows[y].length, 96, `${key}[${i}] row ${y}`);
+        for (let x = 0; x < 96; x++) {
+          const c = rows[y][x];
+          if (c === '.') continue;
+          assert(PALETTE_KEYS.includes(c), `${key} uses palette keys only ('${c}')`);
+          used.add(c);
+          if (x === 0 || y === 0 || x === 95 || y === 95) throw new Error(`${key}[${i}] touches the edge at (${x},${y})`);
+          if (c !== '0' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === '.')) {
+            throw new Error(`${key}[${i}] (${x},${y}) '${c}' touches transparency without outline`);
+          }
+        }
+      }
+      assert(used.size >= 8, `${key}[${i}] uses only ${used.size} colours`);
+      const filled = rows.map(r => /[^.]/.test(r));
+      const bottom = filled.lastIndexOf(true);
+      assert(bottom >= 88 && bottom <= 93, `${key}[${i}] stands on the floor (row ${bottom})`);
+    });
+    const el = spriteEl(key, { scale: 3 });
+    assertEq([el.style.width, el.style.height], ['96px', '96px'], `${key} shows in a 32x32 box`);
   }
 });

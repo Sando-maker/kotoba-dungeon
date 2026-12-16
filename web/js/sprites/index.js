@@ -12,13 +12,15 @@ import { GREEK_POWER_SPRITES } from './greek.js';
 import { ITEM_SPRITES } from './items.js';
 import { EVOLUTION_SPRITES } from './evolutions.js';
 import { HD_HERO_SPRITES } from './heroes_hd.js';
+import { HD_MONSTER_SPRITES } from './monsters_hd.js';
 import { h } from '../uikit.js';
 import { HUMAN_CLASSES } from '../characters.js';
 
 const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
-// HD_HERO_SPRITES (96x96, dens 2) replace the 48x48 hero grids of the same keys.
-export const SPRITES = { ...CHARACTER_SPRITES, ...MALE_HERO_SPRITES, ...EVOLUTION_SPRITES, ...HD_HERO_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
+// The hand-drawn grids. HD sprites (96x96 at dens 2 for heroes, dens 3 for monsters) replace the grids of the same keys.
+export const BASE_SPRITES = { ...CHARACTER_SPRITES, ...MALE_HERO_SPRITES, ...EVOLUTION_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
   ...ALL_POWER_SPRITES, ...SYMBOL_SPRITES, ...ITEM_SPRITES };
+export const SPRITES = { ...BASE_SPRITES, ...HD_HERO_SPRITES, ...HD_MONSTER_SPRITES };
 
 // Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.
 const ENEMY_KEYS = {

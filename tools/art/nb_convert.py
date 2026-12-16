@@ -177,7 +177,27 @@ def grid_phase(fg_rgb, pitch):
     return out
 
 
-def to_native(img, fg, cols=256):
+def grid_score(rgb, pitch):
+    """how well colour edges line up with cell borders for this pitch (best phase, x axis)."""
+    d = (np.abs(np.diff(rgb, axis=1)).sum(-1) > 40).sum(0).astype(float)
+    best = -1e9
+    for ph in np.arange(0, pitch, 0.1):
+        pos = (np.arange(len(d)) + 0.5 - ph) % pitch
+        on = (pos < 0.6) | (pos > pitch - 0.6)
+        best = max(best, d[on].mean() - d[~on].mean())
+    return best
+
+
+def detect_cols(img):
+    """the generator's canvas width: 1344x756 sheets are 256 wide (pitch 5.25); other sizes vary."""
+    rgb = img[..., :3].astype(np.int32)
+    w = img.shape[1]
+    cands = [c for c in range(192, 321) if 4.2 <= w / c <= 7.4]
+    return max(cands, key=lambda c: grid_score(rgb, w / c))
+
+
+def to_native(img, fg, cols=None):
+    cols = cols or (256 if img.shape[1] == 1344 else detect_cols(img))
     pitch = img.shape[1] / cols
     rgb = img[..., :3].astype(np.int32)
     phx, phy = grid_phase(rgb, pitch)
@@ -205,7 +225,7 @@ def quantise(rgb, mask, pal_lab):
 
 
 NEAREST_FROM = 0.7
-FLOOR_MARGIN = {48: 2, 96: 3}
+FLOOR_MARGIN = {48: 2, 64: 2, 96: 3}
 
 
 def downscale_mode(g, f, size, ax, yb):
@@ -244,13 +264,13 @@ def downscale_mode(g, f, size, ax, yb):
     return out
 
 
-def convert_native(path, height=44, size=48, keep_native=False):
+def convert_native(path, height=44, size=48, keep_native=False, nframes=3):
     img = np.array(Image.open(path).convert('RGBA'))
     fg = foreground(img)
     pal = load_palette(); pal_lab = to_lab(pal)
     rgb, mask = to_native(img, fg)
     g = quantise(rgb, mask, pal_lab)
-    bounds = split_frames(mask)
+    bounds = split_frames(mask, nframes)
     boxes = [frame_box(mask, a, b) for a, b in bounds]
     idle_h = max(b - a for a, b in boxes[:2])
     f = 1.0 if keep_native else min(1.0, height / idle_h)
@@ -285,6 +305,7 @@ def main():
     ap.add_argument('--name')
     ap.add_argument('--size', type=int, default=48, help='output cell size (96: keep the native pixels)')
     ap.add_argument('--old', action='store_true', help='the first, resize-based path')
+    ap.add_argument('--frames', type=int, default=3, help='3 = idle, idle, attack (heroes); 2 = idle x2 (monsters)')
     a = ap.parse_args()
     name = a.name or os.path.splitext(os.path.basename(a.src))[0]
     os.makedirs(a.out, exist_ok=True)
@@ -293,10 +314,10 @@ def main():
     if a.old:
         frames = convert(a.src, a.height)
     else:
-        frames, nh = convert_native(a.src, a.height if a.size == 48 else a.size - 6, a.size)
+        frames, nh = convert_native(a.src, a.height if a.size == 48 else a.size - 6, a.size, nframes=a.frames)
         print(name, 'native idle height', nh)
     pal = load_palette()
-    json.dump({'name': name, 'w': SIZE, 'h': SIZE, 'frames': {'idle': [to_rows(frames[0]), to_rows(frames[1])], 'attack': [to_rows(frames[2])]}},
+    json.dump({'name': name, 'w': SIZE, 'h': SIZE, 'frames': {'idle': [to_rows(frames[0]), to_rows(frames[1])], **({'attack': [to_rows(frames[2])]} if len(frames) > 2 else {})}},
               open(os.path.join(a.out, f'{name}.json'), 'w', encoding='utf8'), indent=1)
     preview(frames, pal, os.path.join(a.out, f'{name}.png'))
     print(name, 'ok')
