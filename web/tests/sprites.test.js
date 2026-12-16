@@ -5,6 +5,7 @@ import { PALETTE, PALETTE_KEYS } from '../js/sprites/palette.js';
 import { CHARACTER_SPRITES } from '../js/sprites/characters.js';
 import { MALE_HERO_SPRITES } from '../js/sprites/heroes_m.js';
 import { EVOLUTION_SPRITES } from '../js/sprites/evolutions.js';
+import { HD_HERO_SPRITES } from '../js/sprites/heroes_hd.js';
 import { HUMAN_CLASSES } from '../js/characters.js';
 import { SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
 import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
@@ -105,7 +106,8 @@ test('sprites: every character has its own 48x48 sprite (idle x2 + attack), fram
   assertEq(Object.keys(CHARACTER_SPRITES), Object.keys(CHARACTERS), 'same ids, same order');
   for (const id of NEW_CHARS) {
     assertEq(spriteKeyForCharacter(id), id);
-    const s = SPRITES[id];
+    const s = CHARACTER_SPRITES[id];
+    assert(SPRITES[id] === s || SPRITES[id] === HD_HERO_SPRITES[id], `${id} registered`);
     assertEq([s.w, s.h], [48, 48], id);
     assertEq(s.frames.idle.length, 2); assertEq(s.frames.attack.length, 1);
     const [a, b] = s.frames.idle.map(f => f.join(''));
@@ -116,7 +118,7 @@ test('sprites: every character has its own 48x48 sprite (idle x2 + attack), fram
 });
 test('sprites: 48x48 characters use the extended palette (skin/hair ramps) and fill the canvas like chibi figures', () => {
   for (const id of NEW_CHARS) {
-    const rows = SPRITES[id].frames.idle[0];
+    const rows = CHARACTER_SPRITES[id].frames.idle[0];
     const used = new Set(rows.join('').replace(/\./g, ''));
     assert(used.size >= 8, `${id} uses only ${used.size} colours`);
     assert([...used].some(c => PALETTE_KEYS.indexOf(c) >= 16), `${id} uses an added colour`);
@@ -251,15 +253,15 @@ const MALE_KEYS = HUMAN_CLASSES.map(id => `${id}_m`);
 test('sprites: the five male heroes are 48x48, idle x2 + attack, frames differ, outline closed, palette-only, on the floor', () => {
   assertEq(Object.keys(MALE_HERO_SPRITES), MALE_KEYS, 'keys = human classes + _m, same order');
   for (const key of MALE_KEYS) {
-    const s = SPRITES[key];
-    assert(s === MALE_HERO_SPRITES[key], `${key} registered`);
+    const s = MALE_HERO_SPRITES[key];
+    assert(SPRITES[key] === s || SPRITES[key] === HD_HERO_SPRITES[key], `${key} registered`);
     assertEq([s.w, s.h], [48, 48], key);
     assertEq(s.frames.idle.length, 2, key); assertEq(s.frames.attack.length, 1, key);
     const [a, b] = s.frames.idle.map(f => f.join(''));
     const atk = s.frames.attack[0].join('');
     assert(a !== b, `${key} idle frames differ`);
     assert(atk !== a && atk !== b, `${key} attack differs`);
-    assert(atk !== SPRITES[key.slice(0, -2)].frames.attack[0].join(''), `${key} is not the female sprite`);
+    assert(atk !== CHARACTER_SPRITES[key.slice(0, -2)].frames.attack[0].join(''), `${key} is not the female sprite`);
     for (const [fname, frames] of Object.entries(s.frames)) frames.forEach((rows, i) => {
       assertEq(rows.length, 48, `${key}.${fname}[${i}] rows`);
       const at = (x, y) => (y < 0 || y >= 48 || x < 0 || x >= 48 ? '.' : rows[y][x]);
@@ -299,15 +301,15 @@ const EVO_KEYS = ['skeleton_2', 'skeleton_3', 'slime_hero_2', 'slime_hero_3', 'r
 test('sprites: the six evolution forms are 48x48, idle x2 + attack, frames differ, outline closed, palette-only, on the floor', () => {
   assertEq(Object.keys(EVOLUTION_SPRITES), EVO_KEYS, 'keys = <id>_<stage>, in order');
   for (const key of EVO_KEYS) {
-    const s = SPRITES[key];
-    assert(s === EVOLUTION_SPRITES[key], `${key} registered`);
+    const s = EVOLUTION_SPRITES[key];
+    assert(SPRITES[key] === s || SPRITES[key] === HD_HERO_SPRITES[key], `${key} registered`);
     assertEq([s.w, s.h], [48, 48], key);
     assertEq(s.frames.idle.length, 2, key); assertEq(s.frames.attack.length, 1, key);
     const [a, b] = s.frames.idle.map(f => f.join(''));
     const atk = s.frames.attack[0].join('');
     assert(a !== b, `${key} idle frames differ`);
     assert(atk !== a && atk !== b, `${key} attack differs`);
-    const base = SPRITES[key.slice(0, -2)];
+    const base = CHARACTER_SPRITES[key.slice(0, -2)];
     assert(base && a !== base.frames.idle[0].join('') && atk !== base.frames.attack[0].join(''), `${key} is not the base sprite`);
     for (const [fname, frames] of Object.entries(s.frames)) frames.forEach((rows, i) => {
       assertEq(rows.length, 48, `${key}.${fname}[${i}] rows`);
@@ -346,4 +348,43 @@ test('sprites: gallery shows an evolution row per non-human hero (stage 1 -> 2 -
     assertEq(keys, [id, `${id}_2`, `${id}_3`], `${id} row order`);
   }
   assert([...root.querySelectorAll('h3')].some(e => e.textContent.includes('진화')), 'section 진화');
+});
+
+test('sprites: HD heroes are 96x96 at density 2 (shown as 48x48), idle x2 + attack, outline closed, palette-only, on the floor', () => {
+  const keys = Object.keys(HD_HERO_SPRITES);
+  assert(keys.length >= 16, `${keys.length} HD heroes`);
+  for (const key of keys) {
+    const s = HD_HERO_SPRITES[key];
+    assert(SPRITES[key] === s, `${key} replaces the 48x48 grid`);
+    assertEq([s.w, s.h, s.dens], [96, 96, 2], key);
+    assertEq(s.frames.idle.length, 2, key); assertEq(s.frames.attack.length, 1, key);
+    const [a, b] = s.frames.idle.map(f => f.join(''));
+    assert(a !== b && s.frames.attack[0].join('') !== a, `${key} frames differ`);
+    for (const [fname, frames] of Object.entries(s.frames)) frames.forEach((rows, i) => {
+      assertEq(rows.length, 96, `${key}.${fname}[${i}] rows`);
+      const at = (x, y) => (y < 0 || y >= 96 || x < 0 || x >= 96 ? '.' : rows[y][x]);
+      const used = new Set();
+      for (let y = 0; y < 96; y++) {
+        assertEq(rows[y].length, 96, `${key}.${fname}[${i}] row ${y}`);
+        for (let x = 0; x < 96; x++) {
+          const c = rows[y][x];
+          if (c === '.') continue;
+          assert(PALETTE_KEYS.includes(c), `${key} uses palette keys only ('${c}')`);
+          used.add(c);
+          if (x === 0 || y === 0 || x === 95 || y === 95) throw new Error(`${key}.${fname}[${i}] touches the edge at (${x},${y})`);
+          if (c !== '0' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === '.')) {
+            throw new Error(`${key}.${fname}[${i}] (${x},${y}) '${c}' touches transparency without outline`);
+          }
+        }
+      }
+      assert(used.size >= 8, `${key} uses only ${used.size} colours`);
+      const filled = rows.map(r => /[^.]/.test(r));
+      const top = filled.indexOf(true), bottom = filled.lastIndexOf(true);
+      assert(bottom >= 88 && bottom <= 93, `${key} stands on the floor (row ${bottom})`);
+      assert(bottom - top >= 50, `${key} is tall enough`);
+    });
+    const el = spriteEl(key, { scale: 2 });
+    assertEq([el.style.width, el.style.height], ['96px', '96px'], `${key} shows in a 48x48 box`);
+    assertEq(el.style.getPropertyValue('--sw'), '48', `${key} --sw`);
+  }
 });

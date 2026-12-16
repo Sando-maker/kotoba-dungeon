@@ -106,12 +106,13 @@ function scatter(stage, body, delay) {
   if (!s) return;
   const rows = s.frames.idle[0];
   const cells = [];
-  for (let y = 0; y < s.h; y += 2) for (let x = 0; x < s.w; x += 2) if (rows[y][x] !== '.') cells.push([x, y, rows[y][x]]);
+  const d = s.dens || 1, lw = s.w / d, lh = s.h / d;  // HD sprites: same particle count and size as 48x48 ones
+  for (let y = 0; y < s.h; y += 2 * d) for (let x = 0; x < s.w; x += 2 * d) if (rows[y][x] !== '.') cells.push([x, y, rows[y][x]]);
   const n = Math.min(36, cells.length);
   // The burst sits in the holder (not the sprite, which fades out) over the sprite's box.
-  const w = sp.offsetWidth || parseFloat(sp.style.width) || s.w * 3;
-  const scale = Math.max(1, Math.round(w / s.w));
-  const burst = h('div', { class: 'fx-burst', 'aria-hidden': 'true', style: { width: `${s.w * scale}px`, height: `${s.h * scale}px` } });
+  const w = sp.offsetWidth || parseFloat(sp.style.width) || lw * 3;
+  const scale = Math.max(1, Math.round(w / lw));
+  const burst = h('div', { class: 'fx-burst', 'aria-hidden': 'true', style: { width: `${lw * scale}px`, height: `${lh * scale}px` } });
   for (let i = 0; i < n; i++) {
     const [x, y, k] = cells[Math.floor(Math.random() * cells.length)];
     const dx = ((x / s.w - 0.5) * 120 + (Math.random() - 0.5) * 60) * (scale / 3); // spread scales with sprite size

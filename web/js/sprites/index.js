@@ -11,11 +11,13 @@ import { MYTHIC_MONSTER_SPRITES, MYTHIC_BOSS_SPRITES } from './mythic.js';
 import { GREEK_POWER_SPRITES } from './greek.js';
 import { ITEM_SPRITES } from './items.js';
 import { EVOLUTION_SPRITES } from './evolutions.js';
+import { HD_HERO_SPRITES } from './heroes_hd.js';
 import { h } from '../uikit.js';
 import { HUMAN_CLASSES } from '../characters.js';
 
 const ALL_POWER_SPRITES = { ...POWER_SPRITES, ...GREEK_POWER_SPRITES };
-export const SPRITES = { ...CHARACTER_SPRITES, ...MALE_HERO_SPRITES, ...EVOLUTION_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
+// HD_HERO_SPRITES (96x96, dens 2) replace the 48x48 hero grids of the same keys.
+export const SPRITES = { ...CHARACTER_SPRITES, ...MALE_HERO_SPRITES, ...EVOLUTION_SPRITES, ...HD_HERO_SPRITES, ...MONSTER_SPRITES, ...MYTHIC_MONSTER_SPRITES, ...BOSS_SPRITES, ...MYTHIC_BOSS_SPRITES,
   ...ALL_POWER_SPRITES, ...SYMBOL_SPRITES, ...ITEM_SPRITES };
 
 // Lookup by enemy name (saved runs store name + emoji only), so old saves get sprites too.
@@ -79,13 +81,17 @@ export function spriteURL(key, frameName = 'idle', frameIndex = 0) {
   return url;
 }
 
+/** layout size of a sprite: its grid size divided by its pixel density (HD heroes: 96x96 at dens 2 -> 48x48). */
+export function logicalSize(s) { const d = s.dens || 1; return { w: s.w / d, h: s.h / d }; }
+
 // <span class="sprite is-idle"> with stacked frames; CSS alternates the two idle frames.
 // Add class "is-attack" to show the attack frame (characters only). frame: 'attack' shows it statically.
 export function spriteEl(key, { frame = 'idle', scale = 3, className = '', label = null } = {}) {
   const s = SPRITES[key];
   if (!s) throw new Error(`no sprite ${key}`);
   const n = Math.max(1, Math.round(scale));
-  const img = (name, i, cls) => h('img', { class: cls, src: spriteURL(key, name, i), alt: '', draggable: 'false', width: s.w * n, height: s.h * n });
+  const { w, h: sh } = logicalSize(s);                 // a dens-2 sprite shows in the same box as a 48x48 one
+  const img = (name, i, cls) => h('img', { class: cls, src: spriteURL(key, name, i), alt: '', draggable: 'false', width: w * n, height: sh * n });
   const kids = [img('idle', 0, 'sprite-f1')];
   if (s.frames.idle.length > 1) kids.push(img('idle', 1, 'sprite-f2'));
   if (s.frames.attack) kids.push(img('attack', 0, 'sprite-attack'));
@@ -96,7 +102,7 @@ export function spriteEl(key, { frame = 'idle', scale = 3, className = '', label
     // --sw/--sh let CSS pick another integer scale (e.g. ×2 on phones); a random negative
     // delay keeps sprites on one screen from blinking in lockstep.
     style: {
-      width: `${s.w * n}px`, height: `${s.h * n}px`, '--sw': String(s.w), '--sh': String(s.h),
+      width: `${w * n}px`, height: `${sh * n}px`, '--sw': String(w), '--sh': String(sh),
       '--sprite-delay': `-${(Math.random() * 1.1).toFixed(2)}s`,
     },
   }, kids);
