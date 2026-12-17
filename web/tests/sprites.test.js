@@ -7,6 +7,7 @@ import { MALE_HERO_SPRITES } from '../js/sprites/heroes_m.js';
 import { EVOLUTION_SPRITES } from '../js/sprites/evolutions.js';
 import { HD_HERO_SPRITES } from '../js/sprites/heroes_hd.js';
 import { HD_MONSTER_SPRITES } from '../js/sprites/monsters_hd.js';
+import { HD_BOSS_SPRITES } from '../js/sprites/bosses_hd.js';
 import { HUMAN_CLASSES } from '../js/characters.js';
 import { SPRITES, BASE_SPRITES, spriteKeyForCharacter, spriteKeyForEnemy, spriteKeyForPower, spriteKeyForSymbol, spriteURL, spriteEl } from '../js/sprites/index.js';
 import { POWERS, GREEK_POWER_IDS } from '../js/powers.js';
@@ -390,15 +391,15 @@ test('sprites: HD heroes are 96x96 at density 2 (shown as 48x48), idle x2 + atta
   }
 });
 
-test('sprites: HD monsters are 96x96 at density 3 (shown as 32x32), idle x2 that differ, outline closed, palette-only, on the floor', () => {
-  const keys = Object.keys(HD_MONSTER_SPRITES);
-  assert(keys.length >= 14, `${keys.length} HD monsters`);
-  const enemyKeys = new Set(enemyNames(MONSTERS).map(spriteKeyForEnemy));
+const checkHdEnemies = (table, enemies, dens, minCount) => {
+  const keys = Object.keys(table);
+  assert(keys.length >= minCount, `${keys.length} HD sprites`);
+  const enemyKeys = new Set(enemyNames(enemies).map(spriteKeyForEnemy));
   for (const key of keys) {
-    const s = HD_MONSTER_SPRITES[key];
-    assert(enemyKeys.has(key), `${key} is a monster sprite key`);
-    assert(SPRITES[key] === s, `${key} replaces the 32x32 grid`);
-    assertEq([s.w, s.h, s.dens], [96, 96, 3], key);
+    const s = table[key];
+    assert(enemyKeys.has(key), `${key} is an enemy sprite key`);
+    assert(SPRITES[key] === s, `${key} replaces the base grid`);
+    assertEq([s.w, s.h, s.dens], [96, 96, dens], key);
     assertEq(Object.keys(s.frames), ['idle'], key);
     assertEq(s.frames.idle.length, 2, key);
     assert(s.frames.idle[0].join('') !== s.frames.idle[1].join(''), `${key} idle frames differ`);
@@ -424,7 +425,16 @@ test('sprites: HD monsters are 96x96 at density 3 (shown as 32x32), idle x2 that
       const bottom = filled.lastIndexOf(true);
       assert(bottom >= 88 && bottom <= 93, `${key}[${i}] stands on the floor (row ${bottom})`);
     });
+    const box = 96 / dens;
     const el = spriteEl(key, { scale: 3 });
-    assertEq([el.style.width, el.style.height], ['96px', '96px'], `${key} shows in a 32x32 box`);
+    assertEq([el.style.width, el.style.height], [`${box * 3}px`, `${box * 3}px`], `${key} shows in a ${box}x${box} box`);
   }
+};
+
+test('sprites: HD monsters are 96x96 at density 3 (shown as 32x32), idle x2 that differ, outline closed, palette-only, on the floor', () => {
+  checkHdEnemies(HD_MONSTER_SPRITES, MONSTERS, 3, 30);
+});
+
+test('sprites: HD bosses are 96x96 at density 2 (shown as 48x48), same checks', () => {
+  checkHdEnemies(HD_BOSS_SPRITES, BOSSES, 2, 1);
 });
