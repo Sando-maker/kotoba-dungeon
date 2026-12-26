@@ -436,5 +436,5 @@ test('sprites: HD monsters are 96x96 at density 3 (shown as 32x32), idle x2 that
 });
 
 test('sprites: HD bosses are 96x96 at density 2 (shown as 48x48), same checks', () => {
-  checkHdEnemies(HD_BOSS_SPRITES, BOSSES, 2, 1);
+  checkHdEnemies(HD_BOSS_SPRITES, BOSSES, 2, 11);
 });

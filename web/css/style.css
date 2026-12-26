@@ -424,6 +424,7 @@ h2, h3 { margin: 0; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 640px) {
+  .hud .hide-sm { display: none; } /* the boss-floor HUD stays on one row */
   .char-grid { grid-template-columns: 1fr; }
   .char-card { display: grid; grid-template-columns: 48px 1fr; column-gap: 12px; align-items: center; padding: 10px 12px; }
   .char-card { grid-template-columns: 72px 1fr; }

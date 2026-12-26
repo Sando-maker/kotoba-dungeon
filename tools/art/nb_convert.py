@@ -10,6 +10,8 @@ empty column gaps, pick ONE scale per sheet from the idle frames' height, anchor
 colours), and finally clean up: lone pixels, a closed 1 px outline.
 
     py tools/art/nb_convert.py SRC.png OUT_DIR [--height 44] [--name warrior_f]
+
+The king slime loses its mouth at the default sampling; convert it with --size 96 --frames 2 --row-phase 0.8,0.4
 """
 import argparse, json, os, re
 import numpy as np
@@ -48,8 +50,14 @@ def foreground(img):
     if img.shape[2] == 4:
         fg &= img[..., 3] > 128
     h, w = fg.shape
-    fg[int(h * 0.78):, int(w * 0.86):] = False        # the generator's sparkle watermark lives in this corner
+    x0, y0, x1, y1 = sparkle_box(w, h)                  # never read the generator's sparkle as a part of the drawing;
+    fg[y0:y1, x0:x1] = False                            # patch_sparkle() fills what it covered (native path)
     return fg
+
+
+def sparkle_box(w, h):
+    """The generator stamps a 48x48 px sparkle, 96 px off the right and bottom edges, on every sheet."""
+    return w - 146, h - 146, w - 94, h - 94
 
 
 def split_frames(fg, n=3):
@@ -224,6 +232,33 @@ def quantise(rgb, mask, pal_lab):
     return np.where(mask, idx, -1)
 
 
+def patch_sparkle(g, hole):
+    """Fill the cells the sparkle covered (hole) from the same body part in another pose of the sheet: slide a window
+    over the drawing to the left and take the spot whose surroundings match best. On empty background nothing is drawn."""
+    ys, xs = np.nonzero(hole)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    m = 5
+    Y0, Y1, X0, X1 = max(0, y0 - m), min(g.shape[0], y1 + m), max(0, x0 - m), min(g.shape[1], x1 + m)
+    win, ring = g[Y0:Y1, X0:X1], ~hole[Y0:Y1, X0:X1]
+    if (win[ring] >= 0).mean() < 0.02:
+        return g
+    best = (9.0, 0, 0)
+    for dy in range(-20, 21):
+        if Y0 + dy < 0 or Y1 + dy > g.shape[0]:
+            continue
+        for dx in range(-X0, -(X1 - X0)):
+            c = g[Y0 + dy:Y1 + dy, X0 + dx:X1 + dx]
+            a, b = win[ring], c[ring]
+            score = np.where((a < 0) != (b < 0), 1.0, np.where(a != b, 0.4, 0.0)).mean()
+            if score < best[0]:
+                best = (score, dy, dx)
+    score, dy, dx = best
+    out = g.copy()
+    out[hole] = g[ys + dy, xs + dx]
+    print(f'  sparkle patched from ({dx},{dy}), mismatch {score:.2f}')
+    return out
+
+
 NEAREST_FROM = 0.7
 FLOOR_MARGIN = {48: 2, 64: 2, 96: 3}
 
@@ -264,22 +299,33 @@ def downscale_mode(g, f, size, ax, yb):
     return out
 
 
-def convert_native(path, height=44, size=48, keep_native=False, nframes=3):
+def convert_native(path, height=44, size=48, keep_native=False, nframes=3, row_phases=()):
     img = np.array(Image.open(path).convert('RGBA'))
     fg = foreground(img)
     pal = load_palette(); pal_lab = to_lab(pal)
     rgb, mask = to_native(img, fg)
     g = quantise(rgb, mask, pal_lab)
+    hole_px = np.ones_like(fg); x0, y0, x1, y1 = sparkle_box(img.shape[1], img.shape[0]); hole_px[y0:y1, x0:x1] = False
+    g = patch_sparkle(g, ~to_native(img, hole_px)[1])
+    mask = g >= 0
     bounds = split_frames(mask, nframes)
     boxes = [frame_box(mask, a, b) for a, b in bounds]
+    anchors = [anchor_x(mask, xa, xb, yb) for (xa, xb), (_, yb) in zip(bounds, boxes)]
     idle_h = max(b - a for a, b in boxes[:2])
     f = 1.0 if keep_native else min(1.0, height / idle_h)
+    shift = 0.0
+    if nframes == 2:                                    # monsters: both poses must fit the cell whole (wings, tails);
+        left = max(ax - xa for (xa, _), ax in zip(bounds, anchors))      # one shift and one scale for the two, so
+        right = max(xb - ax for (_, xb), ax in zip(bounds, anchors))     # the body does not jump between frames
+        room = size / 2 - 1.5
+        f = min(f, 2 * room / (left + right))
+        half = room / f
+        shift = half - left if left > half else max(0.0, right - half)
     frames = []
-    for (xa, xb), (ya, yb) in zip(bounds, boxes):
-        ax = anchor_x(mask, xa, xb, yb)
+    for i, ((xa, xb), (ya, yb), ax) in enumerate(zip(bounds, boxes, anchors)):
+        phase = row_phases[i] if i < len(row_phases) else 0.0
         sub = np.full_like(g, -1); sub[:, xa:xb] = g[:, xa:xb]
-        frames.append(cleanup(downscale_mode(sub, f, size, ax, yb), pal) if f < 1 else
-                      cleanup(downscale_mode(sub, 1.0, size, ax, yb), pal))
+        frames.append(cleanup(downscale_mode(sub, f, size, ax + shift, yb + phase), pal))
     return frames, idle_h
 
 
@@ -306,6 +352,7 @@ def main():
     ap.add_argument('--size', type=int, default=48, help='output cell size (96: keep the native pixels)')
     ap.add_argument('--old', action='store_true', help='the first, resize-based path')
     ap.add_argument('--frames', type=int, default=3, help='3 = idle, idle, attack (heroes); 2 = idle x2 (monsters)')
+    ap.add_argument('--row-phase', default='', help='0..1 per frame, e.g. 0.8,0.4: which rows a shrink drops (when it eats a mouth)')
     a = ap.parse_args()
     name = a.name or os.path.splitext(os.path.basename(a.src))[0]
     os.makedirs(a.out, exist_ok=True)
@@ -314,7 +361,7 @@ def main():
     if a.old:
         frames = convert(a.src, a.height)
     else:
-        frames, nh = convert_native(a.src, a.height if a.size == 48 else a.size - 6, a.size, nframes=a.frames)
+        frames, nh = convert_native(a.src, a.height if a.size == 48 else a.size - 6, a.size, nframes=a.frames, row_phases=[float(v) for v in a.row_phase.split(',') if v])
         print(name, 'native idle height', nh)
     pal = load_palette()
     json.dump({'name': name, 'w': SIZE, 'h': SIZE, 'frames': {'idle': [to_rows(frames[0]), to_rows(frames[1])], **({'attack': [to_rows(frames[2])]} if len(frames) > 2 else {})}},
